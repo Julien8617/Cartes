@@ -316,6 +316,7 @@ textarea{width:100%;min-height:56px;padding:8px 10px;border:1px solid var(--line
 <input type="file" id="file" accept="image/*,.heic,.heif" hidden>
 <input type="file" id="fileMulti" accept="image/*,.heic,.heif" multiple hidden>
 <input type="file" id="fileBack" accept="image/*,.heic,.heif" hidden>
+<input type="file" id="fileCsv" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden>
 <input type="file" id="fileImp" accept="application/json,.json" hidden>
 
 <script>
@@ -688,11 +689,41 @@ function furigana(t){
 if(!P.vocab) P.vocab = [];
 if(!P.vx) P.vx = { per:5, cK:"#d1344b", cR:"#c98a00", cF:"#2e9e57", frame:"#5a3d55", showR:true, split:false, title:"" };
 // une ligne par mot : kanji ; lecture ; français (séparés par ; | ou tabulation)
-function parseVocab(txt){
+// découpe une ligne CSV en respectant les guillemets ("chat, minou" reste un seul champ)
+function csvLine(line, sep){
+  var out = [], cur = "", q = false;
+  for(var i=0;i<line.length;i++){
+    var ch = line[i];
+    if(q){
+      if(ch === '"' && line[i+1] === '"'){ cur += '"'; i++; }
+      else if(ch === '"') q = false;
+      else cur += ch;
+    } else if(ch === '"') q = true;
+    else if(ch === sep){ out.push(cur); cur = ""; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+// ligne d'en-tête d'un tableur (kanji, lecture, français…) : à ignorer
+function isHeader(p){
+  return /^(kanji|mot|word|漢字|単語|japonais|japanese)$/i.test((p[0]||"").trim()) ||
+         /^(lecture|reading|よみ|読み|ふりがな|kana)$/i.test((p[1]||"").trim());
+}
+function parseVocab(txt, csv){
   var out = [];
-  txt.split(/\r?\n/).forEach(function(line){
-    line = line.trim(); if(!line) return;
-    var p = line.split(/\t|;|；|\|/).map(function(x){ return x.trim(); });
+  txt.replace(/^\uFEFF/, "").split(/\r?\n/).forEach(function(line, n){
+    if(!line.trim()) return;
+    var p;
+    if(/\t|;|；|\|/.test(line) && !csv) p = line.split(/\t|;|；|\|/);
+    else {
+      // CSV : virgule, point-virgule ou tabulation selon ce que contient la ligne
+      var sep = line.indexOf("\t") >= 0 ? "\t" : (line.indexOf(";") >= 0 && line.indexOf(",") < 0 ? ";" : ",");
+      p = csvLine(line, sep);
+    }
+    p = p.map(function(x){ return x.trim(); });
+    if(n === 0 && isHeader(p)) return;
+    if(!p.join("")) return;
     if(p.length >= 3) out.push({k:p[0], r:p[1], f:p.slice(2).join(" ; ")});
     else if(p.length === 2) out.push({k:p[0], r:"", f:p[1]});
     else out.push({k:p[0], r:"", f:""});
@@ -750,7 +781,7 @@ function renderVocab(){
   var h = '';
   h += '<div class="meta">Une ligne par mot : <b>kanji ; lecture ; français</b> (séparés par ; ou une tabulation). La lecture est facultative. Furigana : <b>大好（だいす）き</b>.</div>';
   h += '<textarea id="vIn" placeholder="猫 ; ねこ ; chat&#10;大好（だいす）き ; ; adorer&#10;電車 ; でんしゃ ; train"></textarea>';
-  h += '<div class="row"><button class="btn acc" id="vAdd" style="flex:1">＋ Ajouter</button><button class="btn" id="vPrint" style="flex:1">🖨️ Imprimer</button></div>';
+  h += '<div class="row"><button class="btn acc" id="vAdd" style="flex:1">＋ Ajouter</button><button class="btn" id="vCsv" style="flex:1">📄 Fichier CSV</button><button class="btn" id="vPrint" style="flex:1">🖨️ Imprimer</button></div>';
   h += '<div class="row"><span class="meta" style="flex:1"><b>'+n+'</b> mots → <b>'+cards+'</b> carte'+(cards>1?'s':'')+'</span>'
      + '<span class="lab" style="min-width:0">Mots / carte</span><div class="stp"><button id="vpm">−</button><b>'+X.per+'</b><button id="vpp">+</button></div></div>';
   h += '<details class="lay"><summary>🎨 Couleurs et options</summary>'
@@ -793,6 +824,7 @@ function renderVocab(){
     box.appendChild(row);
   });
 
+  $("vCsv").onclick = function(){ $("fileCsv").click(); };
   $("vAdd").onclick = function(){
     var add = parseVocab($("vIn").value);
     if(!add.length){ toast("Rien à ajouter."); return; }
@@ -811,6 +843,21 @@ function renderVocab(){
   $("vClear").onclick = function(){ ask("Effacer les "+n+" mots ?", "Effacer", function(){ P.vocab = []; saveP(); renderVocab(); }, true); };
   var det = $("vocabTb").querySelector("details"); det.open = !!S.vOpen; det.ontoggle = function(){ S.vOpen = det.open; };
 }
+
+// import d'un fichier CSV (UTF-8, ou Shift_JIS comme les CSV d'Excel japonais)
+$("fileCsv").addEventListener("change", function(){
+  var f = this.files && this.files[0]; this.value = "";
+  if(!f) return;
+  f.arrayBuffer().then(function(buf){
+    var txt;
+    try{ txt = new TextDecoder("utf-8", {fatal:true}).decode(buf); }
+    catch(e){ try{ txt = new TextDecoder("shift_jis").decode(buf); }catch(e2){ txt = new TextDecoder().decode(buf); } }
+    var add = parseVocab(txt, true);
+    if(!add.length){ toast("Aucun mot trouvé dans ce fichier."); return; }
+    P.vocab = P.vocab.concat(add); saveP(); renderVocab();
+    toast(add.length + " mot" + (add.length>1?"s":"") + " importé" + (add.length>1?"s":""), 3500);
+  });
+});
 
 /* ---------- stockage des cartes et photos (IndexedDB) ---------- */
 var DB = { db:null, ok:false };
