@@ -177,6 +177,23 @@ input[type=range]{min-width:0;touch-action:pan-y}
 details.lay{border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:#fff}
 details.lay summary{font-family:var(--round);font-weight:800;font-size:14px;color:var(--ink-2);cursor:pointer}
 textarea{width:100%;min-height:56px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:16px;resize:vertical}
+/* flashcards de vocabulaire */
+.vcard{position:absolute;background:#fff;overflow:hidden}
+.vin{position:absolute;display:flex;flex-direction:column;border:.5mm solid var(--vf);border-radius:2.2mm;overflow:hidden;background:#fff}
+.vrow{flex:1 1 0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+  padding:0 1.6mm;border-top:.25mm dashed rgba(90,61,85,.35);position:relative}
+.vrow:first-child{border-top:0}
+.vrow .vk,.vrow .vr,.vrow .vf{white-space:nowrap;line-height:1.15;max-width:100%}
+.vrow .vk{font-family:"Hiragino Mincho ProN","Yu Mincho","Hiragino Sans",serif;font-weight:700;line-height:1.5}
+.vrow .vr{font-family:"Hiragino Maru Gothic ProN","Hiragino Sans",var(--round);font-weight:700}
+.vrow .vf{font-family:var(--round);font-weight:800}
+.vrow .vk.hasr{padding-top:.5em;line-height:1.1}
+.vrow .vn{position:absolute;left:1mm;top:.6mm;font-size:1.8mm;color:#b7aab5;font-family:var(--round)}
+.vrow .rb{position:relative;display:inline-block;line-height:1}
+.vrow .rt{position:absolute;left:50%;bottom:100%;transform:translate(-50%,-.04em);font-size:.45em;font-weight:700;line-height:1;white-space:nowrap}
+.vhead{flex:0 0 auto;text-align:center;font-family:var(--round);font-weight:800;font-size:2.4mm;color:#fff;background:var(--vf);padding:.5mm 0}
+.vitem{display:grid;grid-template-columns:1fr 1fr 1fr 34px;gap:6px;padding:6px 10px;background:#fff;border-bottom:1px solid var(--line);align-items:center}
+.vitem input{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:8px;font-size:16px;min-width:0}
 .nsvg{position:absolute;left:0;overflow:visible;pointer-events:none}
 .hearts.free{position:absolute;left:0;right:0;top:1.2mm;justify-content:center;-webkit-text-stroke:.3mm #14181e;filter:drop-shadow(0 .3mm 0 #fff)}
 .studio-pv{display:flex;justify-content:center;padding:8px 0 10px;position:sticky;top:-16px;z-index:2;
@@ -250,8 +267,8 @@ textarea{width:100%;min-height:56px;padding:8px 10px;border:1px solid var(--line
 <body>
 <div class="app">
   <div class="bar">
-    <h1>Cartes</h1>
-    <button class="tab on" data-view="list">Mes cartes</button>
+    <button class="tab on" data-view="list">Cartes</button>
+    <button class="tab" data-view="vocab">Vocab</button>
     <button class="tab" data-view="print">Imprimer</button>
     <div class="grow"></div>
     <button class="bb" id="btnSet" aria-label="Réglages">⚙︎</button>
@@ -261,6 +278,12 @@ textarea{width:100%;min-height:56px;padding:8px 10px;border:1px solid var(--line
   <section class="view on" id="vlist">
     <div class="tb" id="listTb"></div>
     <div class="scroll" id="list"></div>
+  </section>
+
+  <!-- vue vocabulaire (flashcards) -->
+  <section class="view" id="vvocab">
+    <div class="tb" id="vocabTb"></div>
+    <div class="scroll" id="vocabList"></div>
   </section>
 
   <!-- vue impression -->
@@ -659,6 +682,134 @@ function bindLay(box, get, set, redraw){
 function furigana(t){
   return t.replace(/([\u4e00-\u9fff\u3400-\u4dbf々〆ヶ]+)[（(]([\u3040-\u30ffー・]+)[）)]/g,
     '<span class="rb">$1<span class="rt">$2</span></span>');
+}
+
+/* ---------- flashcards de vocabulaire japonais ---------- */
+if(!P.vocab) P.vocab = [];
+if(!P.vx) P.vx = { per:5, cK:"#d1344b", cR:"#c98a00", cF:"#2e9e57", frame:"#5a3d55", showR:true, split:false, title:"" };
+// une ligne par mot : kanji ; lecture ; français (séparés par ; | ou tabulation)
+function parseVocab(txt){
+  var out = [];
+  txt.split(/\r?\n/).forEach(function(line){
+    line = line.trim(); if(!line) return;
+    var p = line.split(/\t|;|；|\|/).map(function(x){ return x.trim(); });
+    if(p.length >= 3) out.push({k:p[0], r:p[1], f:p.slice(2).join(" ; ")});
+    else if(p.length === 2) out.push({k:p[0], r:"", f:p[1]});
+    else out.push({k:p[0], r:"", f:""});
+  });
+  return out;
+}
+function vocabChunks(){
+  var per = P.vx.per, out = [];
+  for(var i=0;i<P.vocab.length;i+=per) out.push({vocab:P.vocab.slice(i, i+per), start:i, n:out.length+1});
+  return out;
+}
+// une carte de révision avec plusieurs mots ; au recto le japonais (et le français si tout est sur une face), au verso le français
+function vocabEl(item, G, back){
+  var X = P.vx, bw = G.w + 2*G.bx, bh = G.h + 2*G.by;
+  var el = document.createElement("div");
+  el.className = "bleed vcard";
+  el.style.cssText = "width:"+bw+"mm;height:"+bh+"mm;--vf:"+X.frame;
+  var pad = 1.4*G.f, iw = G.w - 2*pad, ih = G.h - 2*pad;
+  var n = X.per, head = X.title ? 3.6*G.f : 0, rowH = (ih - head)/n;
+  var h = '<div class="vin" style="left:'+(G.bx+pad)+'mm;top:'+(G.by+pad)+'mm;width:'+iw+'mm;height:'+ih+'mm">';
+  if(X.title) h += '<div class="vhead">'+esc(X.title)+(back?' · réponses':'')+' · '+item.n+'</div>';
+  var avail = iw - 3.5*G.f;
+  // taille de police qui tient dans la largeur (kana/kanji ≈ 1 em, latin ≈ k em)
+  function fit(txt, base, k){
+    var L = 0;
+    for(var i=0;i<txt.length;i++) L += /[　-鿿＀-￯]/.test(txt[i]) ? 1 : k;
+    return Math.min(base, avail/Math.max(L,1));
+  }
+  for(var j=0;j<n;j++){
+    var v = item.vocab[j];
+    h += '<div class="vrow">';
+    if(v){
+      h += '<span class="vn">'+(item.start+j+1)+'</span>';
+      var kPlain = (v.k||"").replace(/[（(][぀-ヿー・]+[）)]/g, "");
+      var showJ = !back, showF = back || !X.split;
+      var lines = (showJ ? 1 + (X.showR && v.r ? 1 : 0) : 0) + (showF && v.f ? 1 : 0);
+      var unit = rowH / Math.max(lines + .4, 1.4);
+      if(showJ){
+        var hasRuby = kPlain !== (v.k||"");
+        // avec furigana : kanji un peu plus petits et place réservée au-dessus pour la lecture
+        h += '<div class="vk'+(hasRuby?' hasr':'')+'" style="color:'+X.cK+';font-size:'+fit(kPlain, unit*(hasRuby?.8:1.05), .6).toFixed(2)+'mm">'+furigana(esc(v.k||""))+'</div>';
+        if(X.showR && v.r) h += '<div class="vr" style="color:'+X.cR+';font-size:'+fit(v.r, unit*.62, .6).toFixed(2)+'mm">'+esc(v.r)+'</div>';
+      }
+      if(showF && v.f) h += '<div class="vf" style="color:'+X.cF+';font-size:'+fit(v.f, unit*.62, .55).toFixed(2)+'mm">'+esc(v.f)+'</div>';
+    }
+    h += '</div>';
+  }
+  h += '</div>';
+  el.innerHTML = h;
+  return el;
+}
+function vdot(c){ return '<i style="display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;background:'+c+'"></i>'; }
+function renderVocab(){
+  var X = P.vx, n = P.vocab.length, cards = Math.ceil(n / X.per);
+  var h = '';
+  h += '<div class="meta">Une ligne par mot : <b>kanji ; lecture ; français</b> (séparés par ; ou une tabulation). La lecture est facultative. Furigana : <b>大好（だいす）き</b>.</div>';
+  h += '<textarea id="vIn" placeholder="猫 ; ねこ ; chat&#10;大好（だいす）き ; ; adorer&#10;電車 ; でんしゃ ; train"></textarea>';
+  h += '<div class="row"><button class="btn acc" id="vAdd" style="flex:1">＋ Ajouter</button><button class="btn" id="vPrint" style="flex:1">🖨️ Imprimer</button></div>';
+  h += '<div class="row"><span class="meta" style="flex:1"><b>'+n+'</b> mots → <b>'+cards+'</b> carte'+(cards>1?'s':'')+'</span>'
+     + '<span class="lab" style="min-width:0">Mots / carte</span><div class="stp"><button id="vpm">−</button><b>'+X.per+'</b><button id="vpp">+</button></div></div>';
+  h += '<details class="lay"><summary>🎨 Couleurs et options</summary>'
+     + '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">'
+     + '<button class="btn" data-vc="cK">'+vdot(X.cK)+' Kanji</button>'
+     + '<button class="btn" data-vc="cR">'+vdot(X.cR)+' Lecture</button>'
+     + '<button class="btn" data-vc="cF">'+vdot(X.cF)+' Français</button>'
+     + '<button class="btn" data-vc="frame">'+vdot(X.frame)+' Cadre</button></div>'
+     + '<label class="row meta" style="margin-top:8px"><input type="checkbox" id="vShowR"'+(X.showR?' checked':'')+' style="width:20px;height:20px;accent-color:var(--accent)"> Afficher la ligne lecture</label>'
+     + '<label class="row meta" style="margin-top:6px"><input type="checkbox" id="vSplit"'+(X.split?' checked':'')+' style="width:20px;height:20px;accent-color:var(--accent)"> Mode révision : japonais au recto, français au verso</label>'
+     + '<div class="row" style="margin-top:6px"><span class="lab">Titre</span><input type="text" id="vTitle" style="flex:1" placeholder="ex. Leçon 3 (facultatif)" value="'+esc(X.title||"")+'"></div>'
+     + '<div class="row" style="margin-top:8px"><button class="btn warn" id="vClear">Tout effacer</button></div>'
+     + '</details>';
+  $("vocabTb").innerHTML = h;
+
+  var box = $("vocabList");
+  box.innerHTML = "";
+  if(n){
+    // aperçu de la première carte (recto, et verso en mode révision)
+    var G = geom(), k = 150/(G.w*MM);
+    var pv = document.createElement("div");
+    pv.style.cssText = "display:flex;justify-content:center;gap:12px;padding:12px";
+    [false, true].forEach(function(back){
+      if(back && !X.split) return;
+      var hold = document.createElement("div");
+      hold.style.cssText = "position:relative;width:"+(G.w*MM*k)+"px;height:"+(G.h*MM*k)+"px;box-shadow:0 6px 18px rgba(43,34,48,.2)";
+      var G1 = Object.assign({}, G, {bx:0, by:0});
+      var el = vocabEl(vocabChunks()[0], G1, back); el.style.transformOrigin = "0 0"; el.style.transform = "scale("+k+")";
+      hold.appendChild(el); pv.appendChild(hold);
+    });
+    box.appendChild(pv);
+  }
+  P.vocab.forEach(function(v, i){
+    var row = document.createElement("div"); row.className = "vitem";
+    row.innerHTML = '<input value="'+esc(v.k)+'" data-f="k" placeholder="漢字"><input value="'+esc(v.r)+'" data-f="r" placeholder="よみ"><input value="'+esc(v.f)+'" data-f="f" placeholder="français"><button class="ib" title="Supprimer">🗑</button>';
+    row.querySelectorAll("input").forEach(function(inp){
+      inp.onchange = function(){ v[inp.dataset.f] = inp.value.trim(); saveP(); renderVocab(); };
+    });
+    row.querySelector("button").onclick = function(){ P.vocab.splice(i,1); saveP(); renderVocab(); };
+    box.appendChild(row);
+  });
+
+  $("vAdd").onclick = function(){
+    var add = parseVocab($("vIn").value);
+    if(!add.length){ toast("Rien à ajouter."); return; }
+    P.vocab = P.vocab.concat(add); saveP(); renderVocab();
+    toast(add.length + " mot" + (add.length>1?"s":"") + " ajouté" + (add.length>1?"s":""));
+  };
+  $("vPrint").onclick = function(){ P.printMode = "vocab"; saveP(); showView("print"); };
+  $("vpm").onclick = function(){ X.per = Math.max(1, X.per-1); saveP(); renderVocab(); };
+  $("vpp").onclick = function(){ X.per = Math.min(10, X.per+1); saveP(); renderVocab(); };
+  $("vShowR").onchange = function(){ X.showR = this.checked; saveP(); renderVocab(); };
+  $("vSplit").onchange = function(){ X.split = this.checked; saveP(); renderVocab(); };
+  $("vTitle").onchange = function(){ X.title = this.value.trim(); saveP(); renderVocab(); };
+  $("vocabTb").querySelectorAll("[data-vc]").forEach(function(b){
+    b.onclick = function(){ var key = b.dataset.vc; pickColor(b.textContent.trim(), X[key], function(c){ if(c) X[key] = c; saveP(); renderVocab(); }); };
+  });
+  $("vClear").onclick = function(){ ask("Effacer les "+n+" mots ?", "Effacer", function(){ P.vocab = []; saveP(); renderVocab(); }, true); };
+  var det = $("vocabTb").querySelector("details"); det.open = !!S.vOpen; det.ontoggle = function(){ S.vOpen = det.open; };
 }
 
 /* ---------- stockage des cartes et photos (IndexedDB) ---------- */
@@ -1527,7 +1678,7 @@ function fillOrder(G){
 }
 function printList(){ return sorted(S.cards.filter(function(c){ return c.print; })); }
 function layoutPages(){
-  var G = geom(), per = G.cols*G.rows, order = fillOrder(G), list = printList();
+  var G = geom(), per = G.cols*G.rows, order = fillOrder(G), list = P.printMode==="vocab" ? vocabChunks() : printList();
   var skip = Math.min(P.skip, per-1), pages = [], i = 0, first = true;
   while(i < list.length){
     var slots = {}, start = first ? skip : 0;
@@ -1539,9 +1690,11 @@ function layoutPages(){
 }
 function renderPrintTb(L){
   var per = L.G.cols*L.G.rows;
+  var vm = P.printMode==="vocab";
   var po = ""; Object.keys(PAPERS).forEach(function(k){ po += '<option value="'+k+'"'+((P.paper||"a4")===k?' selected':'')+'>'+PAPERS[k].label+'</option>'; });
-  var h = '<div class="row"><span class="lab" style="min-width:0">Format</span><select id="paper" style="flex:1">'+po+'</select></div>';
-  h += '<div class="row"><span class="meta" style="flex:1"><b>'+L.n+'</b> cartes cochées → <b>'+L.pages.length+'</b> '
+  var h = '<div class="row"><span class="lab" style="min-width:0">Imprimer</span><div class="seg"><button data-pm="cards" class="'+(vm?'':'on')+'">Cartes de jeu</button><button data-pm="vocab" class="'+(vm?'on':'')+'">Vocabulaire</button></div></div>';
+  h += '<div class="row"><span class="lab" style="min-width:0">Format</span><select id="paper" style="flex:1">'+po+'</select></div>';
+  h += '<div class="row"><span class="meta" style="flex:1"><b>'+L.n+'</b> '+(vm?'cartes de vocabulaire':'cartes cochées')+' → <b>'+L.pages.length+'</b> '
      + (L.G.photo ? 'photo'+(L.pages.length>1?"s":"") : 'feuille'+(L.pages.length>1?"s":"")+' A4')+' ('+per+' par '+(L.G.photo?'photo':'feuille')+')</span>'
      + (L.G.photo ? '<button class="btn acc" id="doExport">📷 Exporter en JPEG</button>' : '<button class="btn acc" id="doPrint">Imprimer</button>') + '</div>';
   if(L.G.photo){
@@ -1553,9 +1706,10 @@ function renderPrintTb(L){
     h += '<label class="row meta"><input type="checkbox" id="cmk"'+(P.cornerMarks!==false?' checked':'')+' style="width:20px;height:20px;accent-color:var(--accent)"> Repères de coupe aux angles des cartes</label>';
     h += '<div class="meta">Au konbini : choisissez le tirage <b>'+(P.paper==="L"?"L判":"2L判")+'</b>. Faites d\'abord un essai et mesurez une carte : si elle est trop petite ou rognée, ajustez la « Correction d\'échelle » dans ⚙︎.</div>';
   }
-  h += '<div class="row"><span class="lab" style="min-width:0">Côté</span><div class="seg"><button data-side="face" class="'+(S.printBack?'':'on')+'">Faces</button><button data-side="back" class="'+(S.printBack?'on':'')+'">Dos</button></div>'
-     + (S.printBack ? '<button class="btn" id="backPick" style="flex:1">'+(P.backPhoto && S.photos[P.backPhoto] ? 'Changer l\'image du dos' : 'Choisir l\'image du dos')+'</button>' : '') + '</div>';
-  if(S.printBack){
+  h += '<div class="row"><span class="lab" style="min-width:0">Côté</span><div class="seg"><button data-side="face" class="'+(S.printBack?'':'on')+'">'+(vm?'Recto':'Faces')+'</button><button data-side="back" class="'+(S.printBack?'on':'')+'">'+(vm?'Verso':'Dos')+'</button></div>'
+     + (S.printBack && !vm ? '<button class="btn" id="backPick" style="flex:1">'+(P.backPhoto && S.photos[P.backPhoto] ? 'Changer l\'image du dos' : 'Choisir l\'image du dos')+'</button>' : '') + '</div>';
+  if(vm && S.printBack) h += '<div class="meta">Verso : les traductions en français, placées en miroir derrière chaque carte. (Coche « Mode révision » dans Vocab.)</div>';
+  if(S.printBack && !vm){
     h += '<div class="row"><span class="lab" style="min-width:0">Ajustement</span><div class="seg"><button data-bfit="cover" class="'+((P.backFit||"cover")==="cover"?'on':'')+'">Remplir</button><button data-bfit="fill" class="'+(P.backFit==="fill"?'on':'')+'">Étirer</button><button data-bfit="contain" class="'+(P.backFit==="contain"?'on':'')+'">Entière</button></div></div>';
     h += '<div class="meta">Les dos sont placés en miroir : imprimez-les au verso de la même feuille (retournement sur le bord long), ou sur une autre photo à coller.</div>';
   }
@@ -1567,6 +1721,9 @@ function renderPrintTb(L){
   $("printTb").innerHTML = h;
   if($("doPrint")) $("doPrint").onclick = doPrint;
   if($("doExport")) $("doExport").onclick = exportPhotos;
+  $("printTb").querySelectorAll("[data-pm]").forEach(function(b){
+    b.onclick = function(){ P.printMode = b.dataset.pm; P.skip = 0; saveP(); renderPrint(); };
+  });
   $("printTb").querySelectorAll("[data-side]").forEach(function(b){
     b.onclick = function(){ S.printBack = b.dataset.side==="back"; renderPrint(); };
   });
@@ -1610,7 +1767,9 @@ function renderPrint(){
   renderPrintTb(L);
   box.innerHTML = "";
   if(!L.pages.length){
-    box.innerHTML = '<div class="empty-list">Aucune carte à imprimer.<br>Cochez 🖨️ les cartes dans <b>Mes cartes</b>.</div>';
+    box.innerHTML = P.printMode==="vocab"
+      ? '<div class="empty-list">Aucun mot de vocabulaire.<br>Ajoutez-en dans l\'onglet <b>Vocab</b>.</div>'
+      : '<div class="empty-list">Aucune carte à imprimer.<br>Cochez 🖨️ les cartes dans <b>Cartes</b>.</div>';
     return;
   }
   buildPages(L, box);
@@ -1630,7 +1789,8 @@ function buildPages(L, box){
       var sb = document.createElement("div");
       sb.className = "slotbox";
       sb.style.cssText = "left:"+(x-G.bx)+"mm;top:"+(y-G.by)+"mm;width:"+(G.w+2*G.bx)+"mm;height:"+(G.h+2*G.by)+"mm";
-      sb.appendChild(S.printBack ? backEl(G) : cardEl(pg.slots[k], G.f, G.bx, G.by));
+      var it = pg.slots[k];
+      sb.appendChild(it.vocab ? vocabEl(it, G, S.printBack) : S.printBack ? backEl(G) : cardEl(it, G.f, G.bx, G.by));
       var cut = document.createElement("div");
       cut.className = "scr";
       cut.style.cssText = "position:absolute;left:"+G.bx+"mm;top:"+G.by+"mm;width:"+G.w+"mm;height:"+G.h+"mm;border:.2mm dashed rgba(224,85,143,.7);pointer-events:none";
@@ -1763,7 +1923,7 @@ function exportPhotos(){
       toast("Photo " + (i+1) + " / " + pages.length + "…", 60000);
       window.html2canvas(pages[i], { scale:scale, backgroundColor:"#ffffff", logging:false, useCORS:true }).then(function(cv){
         cv.toBlob(function(b){
-          files.push(new File([b], (S.printBack ? "dos-" : "cartes-") + (P.paper||"L") + "-" + String(i+1).padStart(2,"0") + ".jpg", {type:"image/jpeg"}));
+          files.push(new File([b], (P.printMode==="vocab" ? (S.printBack ? "vocab-verso-" : "vocab-") : S.printBack ? "dos-" : "cartes-") + (P.paper||"L") + "-" + String(i+1).padStart(2,"0") + ".jpg", {type:"image/jpeg"}));
           i++; next();
         }, "image/jpeg", .95);
       }).catch(function(){ host.remove(); toast("L'export a échoué.", 4000); });
@@ -1801,7 +1961,10 @@ function showView(v){
   document.querySelectorAll(".tab").forEach(function(t){ t.classList.toggle("on", t.dataset.view===v); });
   $("vlist").classList.toggle("on", v==="list");
   $("vprint").classList.toggle("on", v==="print");
-  if(v==="print") renderPrint(); else renderList();
+  $("vvocab").classList.toggle("on", v==="vocab");
+  if(v==="vocab"){ P.printMode = "vocab"; saveP(); }
+  if(v==="list"){ P.printMode = "cards"; saveP(); }
+  if(v==="print") renderPrint(); else if(v==="vocab") renderVocab(); else renderList();
 }
 
 /* ---------- réglages ---------- */
