@@ -1964,6 +1964,8 @@ function exportPhotos(){
     buildPages(L, host);
     window.EXPORTING = false;
     var pages = host.querySelectorAll(".page"), files = [], i = 0;
+    // les noms en SVG sont mal placés/rognés par html2canvas : on les convertit d'abord en images
+    rasterNames(host).then(function(){ setTimeout(next, 300); });
     var scale = 300/96; // 300 dpi
     function next(){
       if(i >= pages.length){ host.remove(); deliver(files); return; }
@@ -1975,7 +1977,53 @@ function exportPhotos(){
         }, "image/jpeg", .95);
       }).catch(function(){ host.remove(); toast("L'export a échoué.", 4000); });
     }
-    setTimeout(next, 300); // laisse le temps aux images de se charger
+  });
+}
+var FONT_CSS = null;
+function embedFontCss(){
+  if(FONT_CSS !== null) return Promise.resolve(FONT_CSS);
+  return fetch("https://fonts.googleapis.com/css2?family=Bangers&display=swap").then(function(r){ return r.text(); })
+    .then(function(css){
+      var m = css.match(/url\((https:[^)]+)\)/); if(!m) throw 0;
+      return fetch(m[1]).then(function(r){ return r.blob(); }).then(function(b){
+        return new Promise(function(res){ var fr = new FileReader(); fr.onload = function(){ res(fr.result); }; fr.readAsDataURL(b); });
+      }).then(function(u){ FONT_CSS = '@font-face{font-family:"Bangers";src:url('+u+')}'; return FONT_CSS; });
+    }).catch(function(){ FONT_CSS = ""; return ""; });
+}
+function rasterNames(host){
+  var svgs = Array.prototype.slice.call(host.querySelectorAll("svg.nsvg"));
+  if(!svgs.length) return Promise.resolve();
+  return embedFontCss().then(function(css){
+    return Promise.all(svgs.map(function(sv){
+      return new Promise(function(done){
+        var M = 12, vb = sv.getAttribute("viewBox").split(/\s+/).map(Number), W = vb[2], H = vb[3];
+        var l = parseFloat(sv.style.left)||0, t = parseFloat(sv.style.top)||0;
+        var k = 300/25.4; // 300 dpi
+        var cl = sv.cloneNode(true);
+        cl.setAttribute("xmlns","http://www.w3.org/2000/svg");
+        cl.setAttribute("xmlns:xlink","http://www.w3.org/1999/xlink");
+        cl.removeAttribute("style"); cl.removeAttribute("class");
+        cl.setAttribute("viewBox", (-M)+" "+(-M)+" "+(W+2*M)+" "+(H+2*M));
+        cl.setAttribute("width", Math.round((W+2*M)*k)); cl.setAttribute("height", Math.round((H+2*M)*k));
+        cl.querySelectorAll("textPath").forEach(function(tp){ tp.setAttribute("xlink:href", tp.getAttribute("href")); });
+        if(css){ var st = document.createElementNS("http://www.w3.org/2000/svg","style"); st.textContent = css; cl.insertBefore(st, cl.firstChild); }
+        var src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(cl));
+        var im = new Image();
+        im.onload = function(){
+          try{
+            var cv = document.createElement("canvas"); cv.width = im.width || Math.round((W+2*M)*k); cv.height = im.height || Math.round((H+2*M)*k);
+            cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+            var out = document.createElement("img");
+            out.src = cv.toDataURL("image/png");
+            out.style.cssText = "position:absolute;pointer-events:none;z-index:2;left:"+(l-M)+"mm;top:"+(t-M)+"mm;width:"+(W+2*M)+"mm;height:"+(H+2*M)+"mm;max-width:none";
+            out.onload = function(){ sv.parentNode.replaceChild(out, sv); done(); };
+            out.onerror = function(){ done(); };
+          }catch(e){ done(); }
+        };
+        im.onerror = function(){ done(); };
+        im.src = src;
+      });
+    }));
   });
 }
 function deliver(files){
