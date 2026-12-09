@@ -173,6 +173,10 @@ input[type=range]{min-width:0;touch-action:pan-y}
 .flav .rt{position:absolute;left:50%;bottom:100%;transform:translate(-50%,-.04em);
   font-size:.52em;font-weight:700;line-height:1;white-space:nowrap;letter-spacing:0}
 .flav .ft{display:block;width:100%}
+/* texte d'ambiance lisible à l'impression : encre presque noire, plus gras, liseré blanc net (ombres sans flou) */
+.flav.crisp,.cute .flav.crisp{color:#1d1420;font-weight:800;
+  text-shadow:.12mm 0 #fff,-.12mm 0 #fff,0 .12mm #fff,0 -.12mm #fff,.085mm .085mm #fff,-.085mm .085mm #fff,.085mm -.085mm #fff,-.085mm -.085mm #fff}
+.flav.crisp .rt{font-weight:800;font-size:.55em}
 .cute .flav{border-radius:2.4mm;font-family:var(--round);font-style:normal;font-weight:700;color:#5a3d55}
 details.lay{border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:#fff}
 details.lay summary{font-family:var(--round);font-weight:800;font-size:14px;color:var(--ink-2);cursor:pointer}
@@ -614,7 +618,7 @@ function openStudio(selId){
 }
 
 /* ---------- mise en page : cadre de texte d'ambiance et position de la force / endurance ---------- */
-var LDEF = { stScale:100, fbOn:false, fbW:44, fbH:10, fbX:0, fbY:17, stX:0, stY:0, stGap:0, stLink:true, atkX:0, atkY:0, defX:0, defY:0 };
+var LDEF = { stScale:100, fbOn:false, fbFs:2.8, fbCrisp:true, fbW:44, fbH:10, fbX:0, fbY:17, stX:0, stY:0, stGap:0, stLink:true, atkX:0, atkY:0, defX:0, defY:0 };
 if(!P.lay) P.lay = {};
 function layOf(c){ return Object.assign({}, LDEF, P.lay || {}, (c && c.lay) || {}); }
 // contrôles réutilisés dans les réglages (toutes les cartes) et dans la fiche (cette carte)
@@ -633,6 +637,8 @@ function layHTML(L){
     h += '<div class="sl"><span class="lab">Opacité</span><button class="nd" data-nudge="-1">◀</button>'
        + '<input type="range" data-lay="fbOp" min="0" max="100" step="5" value="'+(op===null ? bandOpacity()*100 : op)+'">'
        + '<button class="nd" data-nudge="1">▶</button><b data-layv="fbOp">'+(op===null ? "auto" : op+" %")+'</b></div>';
+    h += sl("fbFs","Taille du texte",2,5,.1);
+    h += '<label class="row meta"><input type="checkbox" data-layc="fbCrisp"'+(L.fbCrisp!==false?' checked':'')+' style="width:20px;height:20px;accent-color:var(--accent)"> Texte net à l\'impression (encre foncée + liseré blanc)</label>';
     h += '<div class="row" style="gap:6px"><button class="btn" data-layb="center" style="flex:1">↔ Centrer</button><button class="btn" data-layb="opauto" style="flex:1">Opacité comme le bandeau</button></div>';
   }
   h += '<div class="sec">Force et endurance</div>';
@@ -660,6 +666,7 @@ function bindLay(box, get, set, redraw){
   box.querySelectorAll("input[data-layc]").forEach(function(cb){
     cb.onchange = function(){
       if(cb.dataset.layc==="fbOn") set("fbOn", cb.checked);
+      else if(cb.dataset.layc==="fbCrisp") set("fbCrisp", cb.checked);
       else {
         var L = get();
         if(cb.checked){ // on part des positions actuelles pour que rien ne saute
@@ -1077,7 +1084,7 @@ function cardEl(c, f, bx, by){
   var L = layOf(c);
   if(L.fbOn){
     var Wn = P.cardW - 2*P.frame, op = L.fbOp !== undefined ? L.fbOp/100 : bandOpacity();
-    hh += '<div class="flav" style="left:'+((Wn - L.fbW)/2 + L.fbX)+'mm;bottom:'+L.fbY+'mm;width:'+L.fbW+'mm;height:'+L.fbH+'mm;background:rgba(255,255,255,'+op+')">'
+    hh += '<div class="flav'+(L.fbCrisp!==false?' crisp':'')+'" style="font-size:'+(L.fbFs||2.8)+'mm;left:'+((Wn - L.fbW)/2 + L.fbX)+'mm;bottom:'+L.fbY+'mm;width:'+L.fbW+'mm;height:'+L.fbH+'mm;background:rgba(255,255,255,'+op+')">'
         + (c.flavor ? '<span class="ft">' + furigana(esc(c.flavor)).replace(/\n/g,"<br>") + '</span>' : '<span class="scr" style="color:#c9bfc7">texte d\'ambiance…</span>') + '</div>';
   }
   var ax, ay, dx2, dy2;
@@ -1974,7 +1981,7 @@ function exportPhotos(){
         cv.toBlob(function(b){
           files.push(new File([b], (P.printMode==="vocab" ? (S.printBack ? "vocab-verso-" : "vocab-") : S.printBack ? "dos-" : "cartes-") + (P.paper||"L") + "-" + String(i+1).padStart(2,"0") + ".jpg", {type:"image/jpeg"}));
           i++; next();
-        }, "image/jpeg", .95);
+        }, "image/jpeg", 1);
       }).catch(function(){ host.remove(); toast("L'export a échoué.", 4000); });
     }
   });
