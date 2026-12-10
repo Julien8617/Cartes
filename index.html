@@ -182,6 +182,8 @@ input[type=range]{min-width:0;touch-action:pan-y}
 .flav .rt{position:absolute;left:50%;bottom:100%;transform:translate(-50%,-.04em);
   font-size:.52em;font-weight:700;line-height:1;white-space:nowrap;letter-spacing:0}
 .flav .ft{display:block;width:100%}
+.elt .rb{position:relative;display:inline-block;line-height:1}
+.elt .rt{position:absolute;left:50%;bottom:100%;transform:translate(-50%,-.04em);font-size:.5em;line-height:1;white-space:nowrap}
 /* texte d'ambiance lisible à l'impression : encre presque noire, plus gras, liseré blanc net (ombres sans flou) */
 .flav.crisp,.cute .flav.crisp{color:#1d1420;font-weight:800;
   text-shadow:.12mm 0 #fff,-.12mm 0 #fff,0 .12mm #fff,0 -.12mm #fff,.085mm .085mm #fff,-.085mm .085mm #fff,.085mm -.085mm #fff,-.085mm -.085mm #fff}
@@ -969,17 +971,17 @@ function loadHeic(){
     document.head.appendChild(s);
   });
 }
-function shrink(blob){
+function shrink(blob, png){
   return createImageBitmap(blob).then(function(bmp){
     var m = 1400, k = Math.min(1, m/Math.max(bmp.width, bmp.height));
     var cv = document.createElement("canvas");
     cv.width = Math.round(bmp.width*k); cv.height = Math.round(bmp.height*k);
     cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
-    return new Promise(function(r){ cv.toBlob(function(b){ r(b || blob); }, "image/jpeg", .88); });
+    return new Promise(function(r){ cv.toBlob(function(b){ r(b || blob); }, png ? "image/png" : "image/jpeg", .88); });
   });
 }
-function importPhoto(file){
-  return shrink(file).catch(function(){
+function importPhoto(file, png){
+  return shrink(file, png).catch(function(){
     if(!isHeic(file)) return file;
     toast("Conversion HEIC…");
     return loadHeic().then(function(ok){
@@ -1004,7 +1006,7 @@ function recData(r){
 }
 function dropPhotoIfUnused(pid){
   if(!pid) return;
-  if(S.cards.some(function(c){ return c.photo===pid; }) || P.backPhoto===pid) return;
+  if(S.cards.some(function(c){ return c.photo===pid || (c.els||[]).some(function(e){ return e.v===pid; }); }) || P.backPhoto===pid) return;
   idb("photos","readwrite",function(st){ return st.delete(pid); });
   delete S.photos[pid]; delete S.aspect[pid];
 }
@@ -1137,7 +1139,11 @@ function cardElRaw(c, f, bx, by){
   var st = cardStyle(c), hh = '', hearts = '', hv = !!P.heartsV && !coll;
   if(!coll) for(var k=0;k<c.cost;k++) hearts += hv ? '<span>♥</span>' : '♥';
   var hrow = hv || coll ? '' : '<div class="hearts">'+hearts+'</div>';
-  if(st.type !== "comic"){
+  var nameOn = c.nameVis !== undefined ? c.nameVis : !P.noName;
+  if(!nameOn){
+    // nom masqué : pas de bandeau, les cœurs restent seuls en haut
+    if(!hv && !coll && c.cost) hh += '<div class="hearts free">'+hearts+'</div>';
+  } else if(st.type !== "comic"){
     hh += '<div class="band'+(hv?' hv':'')+'">'+hrow+'<div class="nm">' + (c.name ? esc(c.name) : '<span class="scr">Nom…</span>') + '</div></div>';
   } else {
     if(st.band) hh += '<div class="band'+(hv?' hv':'')+'">'+hrow+'<div class="nm">&nbsp;</div></div>';
@@ -1173,7 +1179,7 @@ function cardElRaw(c, f, bx, by){
   if(P.marker==="sym" && !c.noMark) hh += '<div class="side sym">' + (side==="ami" ? FACE_AMI : FACE_ENN) + '</div>';
   if(P.marker==="ban" && !c.noMark) hh += '<div class="side ban '+side+'">' + (side==="ami" ? "AMI" : "ENNEMI") + '</div>';
   if(window.EXPORTING) hh = hh.split("var(--cc2)").join(rgba(col,.16)).split("var(--cc)").join(col);
-  ov.innerHTML = hh;
+  ov.innerHTML = hh + elsHTML(c);
   bl.appendChild(ov);
   return bl;
 }
@@ -1524,6 +1530,8 @@ function renderEditor(){
   h += '<div class="row lk"><span class="lab">Type</span><div class="seg"><button data-type="0" class="'+(c.land?"":"on")+'">Créature</button><button data-type="1" class="'+(c.land?"on":"")+'">Terrain ♥</button></div></div>';
   h += '<div class="row lk"><span class="lab">Format</span><div class="seg"><button data-horiz="0" class="'+(c.horiz?"":"on")+'">▯ Vertical</button><button data-horiz="1" class="'+(c.horiz?"on":"")+'">▭ Horizontal</button></div></div>';
   if(!c.land){
+    var nOn = c.nameVis !== undefined ? c.nameVis : !P.noName;
+    h += '<div class="row lk"><span class="lab">Nom affiché</span><div class="seg"><button data-nv="def" class="'+(c.nameVis===undefined?'on':'')+'">Général ('+(P.noName?'masqué':'affiché')+')</button><button data-nv="1" class="'+(c.nameVis===true?'on':'')+'">Oui</button><button data-nv="0" class="'+(c.nameVis===false?'on':'')+'">Non</button></div></div>';
     h += '<div class="row lk"><span class="lab">Nom</span><input type="text" id="cname" style="flex:1" placeholder="Nom de la carte" value="'+esc(c.name)+'"></div>';
     h += '<div class="stats3 lk">' + stp("cost","♥ Coût",0,9) + stp("f","⚔️ Force",0,9) + stp("e","🛡️ Endurance",0,9) + '</div>';
     h += '<div class="row lk" style="flex-wrap:wrap"><span class="lab">Image</span><button class="btn acc" id="pick">'+(c.photo ? "Changer" : "Choisir une image")+'</button>'
@@ -1544,6 +1552,7 @@ function renderEditor(){
        + withCard(c, function(){ return layHTML(layOf(c)); })
        + '<div class="row" style="margin-top:8px"><button class="btn gh" id="clayReset">Revenir à la mise en page générale</button></div></details>';
   }
+  if(!c.land) h += elsEditorHTML(c);
   h += '<div class="row lk"><span class="lab">Deck</span><select id="cdeck" style="flex:1">'+opts+'</select></div>';
   if(!c.land) h += '<div class="row lk"><span class="lab">Logo</span><div class="seg"><button data-mk="1" class="'+(c.noMark?"":"on")+'">'+(deckSide(c.deck)==="ami"?"😊":"😠")+' Affiché</button><button data-mk="0" class="'+(c.noMark?"on":"")+'">Sans logo</button></div></div>';
   if(!c.land){
@@ -1571,6 +1580,9 @@ function renderEditor(){
   renderPreview();
 
   var F = $("form");
+  F.querySelectorAll("[data-nv]").forEach(function(b){
+    b.onclick = function(){ var v = b.dataset.nv; if(v==="def") delete c.nameVis; else c.nameVis = v==="1"; save(); renderEditor(); renderPreview(); };
+  });
   F.querySelectorAll("[data-horiz]").forEach(function(b){
     b.onclick = function(){ c.horiz = b.dataset.horiz==="1"; save(); renderEditor(); renderPreview(); };
   });
@@ -1671,6 +1683,7 @@ function renderEditor(){
     }, true);
   };
   function save(){ putCard(c); }
+  bindEls(F, c, save);
 }
 function stepEditor(d){
   var list = curList(), i = list.indexOf(edCard()), n = list[i+d];
@@ -1768,6 +1781,114 @@ $("file").addEventListener("change", function(){
     renderEditor(); hideToast();
   });
 });
+
+/* ---------- éléments libres (texte, emoji, sticker) posés sur une carte ---------- */
+var EL_COLORS = ["#ffffff","#1b1b1b","#ff5c9a","#e63946","#ffd60a","#3fbf9f","#4f8fe6","#7b6fd6"];
+function elsHTML(c){
+  var h = "";
+  (c.els || []).forEach(function(e){
+    var st = 'position:absolute;left:'+e.x+'mm;top:'+e.y+'mm;transform:translate(-50%,-50%) rotate('+(e.r||0)+'deg);opacity:'+((e.o!==undefined?e.o:100)/100)+';z-index:3;pointer-events:none;white-space:nowrap;line-height:1';
+    if(e.t==="img"){
+      var u = S.photos[e.v]; if(!u) return;
+      h += '<img src="'+u+'" style="'+st+';width:'+e.s+'mm;height:auto;max-width:none">';
+    } else {
+      var txt = furigana(esc(e.v || "")).replace(/\n/g,"<br>");
+      var sh = e.t==="text" && e.ol!==false ? ';text-shadow:'+outline(e.col==="#ffffff" ? "#1b1b1b" : "#ffffff", e.s*.06) : '';
+      h += '<div class="elt" style="'+st+';font-size:'+e.s+'mm;color:'+(e.col||"#1b1b1b")+sh+';text-align:center;font-family:var(--round);font-weight:800">'+txt+'</div>';
+    }
+  });
+  return h;
+}
+function outline(col, w){
+  var a = [], n = 12;
+  for(var i=0;i<n;i++){ var t = i/n*2*Math.PI; a.push((Math.cos(t)*w).toFixed(2)+'mm '+(Math.sin(t)*w).toFixed(2)+'mm 0 '+col); }
+  return a.join(",");
+}
+function elsEditorHTML(c){
+  var W = cW(c) - 2*P.frame, H = cH(c) - 2*P.frame;
+  var h = '<div class="sec lk">Éléments sur la carte</div>';
+  h += '<div class="row lk" style="gap:6px;flex-wrap:wrap"><button class="btn acc" data-eladd="text">＋ Texte</button><button class="btn acc" data-eladd="emoji">＋ Emoji</button><button class="btn acc" data-eladd="img">＋ Sticker (image)</button></div>';
+  (c.els || []).forEach(function(e, i){
+    var ttl = e.t==="img" ? "🖼 Sticker" : e.t==="emoji" ? (e.v || "Emoji") : "T  " + (e.v || "");
+    h += '<details class="lay lk"'+(E.elOpen===e.id?' open':'')+' data-elbox="'+e.id+'"><summary>'+esc(ttl).slice(0,40)+'</summary>';
+    if(e.t!=="img") h += '<div class="row"><input type="text" data-elv="'+e.id+'" style="flex:1" value="'+esc(e.v||"")+'" placeholder="'+(e.t==="emoji"?"😀 ⭐ 💖":"Texte… furigana : 大好（だいす）き")+'"></div>';
+    var sl = function(k, label, min, max, step, unit){
+      var v = e[k] !== undefined ? e[k] : (k==="o" ? 100 : 0);
+      return '<div class="sl"><span class="lab">'+label+'</span><button class="nd" data-nudge="-1">◀</button><input type="range" data-el="'+e.id+'" data-ek="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+v+'"><button class="nd" data-nudge="1">▶</button><b>'+v+unit+'</b></div>';
+    };
+    h += sl("x","Horizontal",0,Math.ceil(W),.5," mm") + sl("y","Vertical",0,Math.ceil(H),.5," mm")
+       + sl("s","Taille",e.t==="img"?3:1.5,e.t==="img"?Math.ceil(W):30,e.t==="img"?.5:.25," mm") + sl("r","Rotation",-180,180,1,"°") + sl("o","Opacité",10,100,5," %");
+    if(e.t==="text"){
+      h += '<div class="row" style="gap:6px;flex-wrap:wrap">';
+      EL_COLORS.forEach(function(col){ h += '<button data-elc="'+e.id+'" data-c="'+col+'" style="width:30px;height:30px;border-radius:50%;background:'+col+';border:3px solid '+(e.col===col?'#2b2230':'#fff')+';box-shadow:0 0 0 1px var(--line)"></button>'; });
+      h += '</div><label class="row meta"><input type="checkbox" data-elol="'+e.id+'"'+(e.ol!==false?' checked':'')+' style="width:20px;height:20px;accent-color:var(--accent)"> Contour (pour bien lire sur l\'image)</label>';
+    }
+    h += '<div class="row" style="gap:6px"><button class="btn" data-eldup="'+e.id+'">Dupliquer</button><button class="btn" data-elup="'+e.id+'">⬆︎ Mettre devant</button><div style="flex:1"></div><button class="btn gh" data-eldel="'+e.id+'">🗑</button></div>';
+    h += '</details>';
+  });
+  return h;
+}
+function bindEls(F, c, save){
+  var W = cW(c) - 2*P.frame, H = cH(c) - 2*P.frame;
+  function el(id){ return (c.els||[]).filter(function(e){ return e.id===id; })[0]; }
+  function add(e){ c.els = c.els || []; e.id = uid("e"); c.els.push(e); E.elOpen = e.id; save(); renderEditor(); renderPreview(); }
+  F.querySelectorAll("[data-eladd]").forEach(function(b){
+    b.onclick = function(){
+      var t = b.dataset.eladd, base = { x:+(W/2).toFixed(1), y:+(H/2).toFixed(1), r:0, o:100 };
+      if(t==="text") add(Object.assign(base, { t:"text", v:"Texte", s:5, col:"#ffffff", ol:true }));
+      else if(t==="emoji") add(Object.assign(base, { t:"emoji", v:"⭐", s:9 }));
+      else {
+        var inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
+        inp.onchange = function(){
+          var f = inp.files && inp.files[0]; if(!f) return;
+          toast("Chargement du sticker…");
+          importPhoto(f, true).then(function(pid){
+            hideToast();
+            var im = new Image(); im.onload = function(){ S.aspect[pid] = im.width/im.height; };
+            im.src = S.photos[pid];
+            add(Object.assign(base, { t:"img", v:pid, s:+(W*.4).toFixed(1) }));
+          });
+        };
+        inp.click();
+      }
+    };
+  });
+  F.querySelectorAll("[data-elbox]").forEach(function(d){
+    d.addEventListener("toggle", function(){ if(d.open) E.elOpen = d.dataset.elbox; else if(E.elOpen===d.dataset.elbox) E.elOpen = null; });
+  });
+  F.querySelectorAll("input[data-el]").forEach(function(r){
+    r.oninput = function(){
+      var e = el(r.dataset.el), k = r.dataset.ek; e[k] = +r.value;
+      var b = r.parentNode.querySelector("b"); if(b) b.textContent = r.value + (k==="r" ? "°" : k==="o" ? " %" : " mm");
+      renderPreview();
+    };
+    r.onchange = save;
+  });
+  F.querySelectorAll("[data-elv]").forEach(function(t){
+    t.oninput = function(){ el(t.dataset.elv).v = t.value; renderPreview(); };
+    t.onchange = function(){ save(); };
+  });
+  F.querySelectorAll("[data-elc]").forEach(function(b){
+    b.onclick = function(){ el(b.dataset.elc).col = b.dataset.c; save(); renderEditor(); renderPreview(); };
+  });
+  F.querySelectorAll("[data-elol]").forEach(function(cb){
+    cb.onchange = function(){ el(cb.dataset.elol).ol = cb.checked; save(); renderPreview(); };
+  });
+  F.querySelectorAll("[data-eldup]").forEach(function(b){
+    b.onclick = function(){ var e = JSON.parse(JSON.stringify(el(b.dataset.eldup))); e.x = Math.min(W, e.x + 3); e.y = Math.min(H, e.y + 3); add(e); };
+  });
+  F.querySelectorAll("[data-elup]").forEach(function(b){
+    b.onclick = function(){ var e = el(b.dataset.elup); c.els = c.els.filter(function(x){ return x!==e; }); c.els.push(e); save(); renderEditor(); renderPreview(); };
+  });
+  F.querySelectorAll("[data-eldel]").forEach(function(b){
+    b.onclick = function(){
+      var e = el(b.dataset.eldel);
+      c.els = c.els.filter(function(x){ return x!==e; });
+      save(); if(e.t==="img") dropPhotoIfUnused(e.v);
+      renderEditor(); renderPreview();
+    };
+  });
+}
 
 /* ---------- impression ---------- */
 /* formats : feuille A4 (impression), ou tirage photo de konbini exporté en JPEG
@@ -2293,6 +2414,7 @@ function openSettings(){
   h += '<div class="row" style="margin-top:12px"><button class="btn acc" id="sStudio" style="flex:1">✏️ Studio des styles de nom…</button></div>';
   h += '<div class="row" style="margin-top:12px"><button class="btn" id="sLay" style="flex:1">📐 Mise en page : cadre de texte, force et endurance…</button></div>';
   h += '<label class="row meta" style="margin-top:12px"><input type="checkbox" id="sColl" style="width:20px;height:20px;accent-color:var(--accent)"> <b>Cartes de collection</b> : seulement l\'image et le nom (sans cœurs, force, endurance ni logo)</label>';
+  h += '<label class="row meta" style="margin-top:12px"><input type="checkbox" id="sName" style="width:20px;height:20px;accent-color:var(--accent)"> Afficher le nom des cartes (chaque carte peut faire autrement dans sa fiche)</label>';
   h += '<label class="row meta" style="margin-top:12px"><input type="checkbox" id="sHv" style="width:20px;height:20px;accent-color:var(--accent)"> Cœurs verticaux en haut à droite</label>';
   h += '<div class="row" style="margin-top:12px"><span class="lab">Bandeau du nom</span><input type="range" id="sBo" min="0" max="100" step="5" style="flex:1"><b id="sBoV" style="min-width:44px;text-align:right"></b></div>';
   h += '<div class="row" style="margin-top:12px"><span class="lab">Cadre coloré</span><input type="range" id="sFo" min="0" max="100" step="5" style="flex:1"><b id="sFoV" style="min-width:44px;text-align:right"></b></div>';
@@ -2329,6 +2451,8 @@ function openSettings(){
   var lo = P.lineOp !== undefined ? P.lineOp : 100;
   $("sLo").value = lo; $("sLoV").textContent = lo + " %";
   $("sLo").oninput = function(){ P.lineOp = +this.value; $("sLoV").textContent = this.value + " %"; saveP(); refresh(); };
+  $("sName").checked = !P.noName;
+  $("sName").onchange = function(){ P.noName = !this.checked; saveP(); refresh(); };
   $("sSpk").checked = !P.noSpk;
   $("sSpk").onchange = function(){ P.noSpk = !this.checked; saveP(); refresh(); };
   $("sFo").oninput = function(){ P.frameOp = +this.value; $("sFoV").textContent = this.value + " %"; saveP(); refresh(); };
