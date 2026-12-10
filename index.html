@@ -474,7 +474,7 @@ function openLayout(){
   function sample(){
     var v = visible().filter(function(c){ return !c.land; })[0];
     var c = v ? JSON.parse(JSON.stringify(v)) : {deck:"h1", name:"Exemple", cost:3, f:3, e:2, crop:{dx:0,dy:0,z:1,rot:0}, land:false};
-    delete c.lay;
+    delete c.lay; delete c.horiz;
     if(!c.flavor) c.flavor = "Un texte d'ambiance pour raconter la carte.";
     return c;
   }
@@ -1015,7 +1015,16 @@ function borderSparkles(bl, c, w, h, bx, by, T){
   }
   bl.insertAdjacentHTML("beforeend", html);
 }
-function cardEl(c, f, bx, by){
+// cartes horizontales : on inverse largeur/hauteur le temps du dessin
+function cW(c){ return c && c.horiz ? P.cardH : P.cardW; }
+function cH(c){ return c && c.horiz ? P.cardW : P.cardH; }
+function withCard(c, fn){
+  if(!c || !c.horiz) return fn();
+  var w = P.cardW; P.cardW = P.cardH; P.cardH = w;
+  try{ return fn(); } finally { P.cardH = P.cardW; P.cardW = w; }
+}
+function cardEl(c, f, bx, by){ return withCard(c, function(){ return cardElRaw(c, f, bx, by); }); }
+function cardElRaw(c, f, bx, by){
   f = f || 1; bx = bx || 0; by = by || 0;
   var w = P.cardW*f, h = P.cardH*f, T = P.frame*f;
   var col = c.color || deckColor(c.deck), side = deckSide(c.deck), cute = P.style==="cute";
@@ -1299,7 +1308,8 @@ function renderListBody(){
     it.className = "item";
     var mini = document.createElement("div");
     mini.className = "mini";
-    mini.style.width = miniW + "px"; mini.style.height = (P.cardH*MM*k) + "px";
+    k = miniW/(cW(c)*MM);
+    mini.style.width = miniW + "px"; mini.style.height = (cH(c)*MM*k) + "px";
     var ce = cardEl(c); ce.style.transform = "scale("+k+")"; ce.style.position = "absolute";
     mini.appendChild(ce);
     var info = document.createElement("div");
@@ -1428,9 +1438,9 @@ function renderPreview(){
   var c = edCard(); if(!c) return;
   var pv = $("pv"), holder = $("holder");
   var aw = pv.clientWidth - 24, ah = pv.clientHeight - 24;
-  E.k = Math.min(aw/(P.cardW*MM), ah/(P.cardH*MM));
-  holder.style.width = (P.cardW*MM*E.k) + "px";
-  holder.style.height = (P.cardH*MM*E.k) + "px";
+  E.k = Math.min(aw/(cW(c)*MM), ah/(cH(c)*MM));
+  holder.style.width = (cW(c)*MM*E.k) + "px";
+  holder.style.height = (cH(c)*MM*E.k) + "px";
   holder.innerHTML = "";
   var ce = cardEl(c); ce.style.transform = "scale("+E.k+")";
   ce.style.boxShadow = "0 8px 24px rgba(43,34,48,.25)";
@@ -1459,6 +1469,7 @@ function renderEditor(){
   }
   var h = '';
   h += '<div class="row lk"><span class="lab">Type</span><div class="seg"><button data-type="0" class="'+(c.land?"":"on")+'">Créature</button><button data-type="1" class="'+(c.land?"on":"")+'">Terrain ♥</button></div></div>';
+  h += '<div class="row lk"><span class="lab">Format</span><div class="seg"><button data-horiz="0" class="'+(c.horiz?"":"on")+'">▯ Vertical</button><button data-horiz="1" class="'+(c.horiz?"on":"")+'">▭ Horizontal</button></div></div>';
   if(!c.land){
     h += '<div class="row lk"><span class="lab">Nom</span><input type="text" id="cname" style="flex:1" placeholder="Nom de la carte" value="'+esc(c.name)+'"></div>';
     h += '<div class="stats3 lk">' + stp("cost","♥ Coût",0,9) + stp("f","⚔️ Force",0,9) + stp("e","🛡️ Endurance",0,9) + '</div>';
@@ -1477,7 +1488,7 @@ function renderEditor(){
     h += '<div class="lk"><span class="lab">Texte d\'ambiance</span><div class="typerow"><div class="minipv" id="mpFlav"></div>'
        + '<textarea id="cflav" placeholder="Une petite phrase… Furigana : 大好（だいす）き">'+esc(c.flavor||"")+'</textarea></div></div>';
     h += '<details class="lay lk" id="clayBox"'+(E.layOpen?' open':'')+'><summary>📐 Mise en page de cette carte'+(c.lay && Object.keys(c.lay).length ? ' (personnalisée)' : '')+'</summary>'
-       + layHTML(layOf(c))
+       + withCard(c, function(){ return layHTML(layOf(c)); })
        + '<div class="row" style="margin-top:8px"><button class="btn gh" id="clayReset">Revenir à la mise en page générale</button></div></details>';
   }
   h += '<div class="row lk"><span class="lab">Deck</span><select id="cdeck" style="flex:1">'+opts+'</select></div>';
@@ -1507,6 +1518,9 @@ function renderEditor(){
   renderPreview();
 
   var F = $("form");
+  F.querySelectorAll("[data-horiz]").forEach(function(b){
+    b.onclick = function(){ c.horiz = b.dataset.horiz==="1"; save(); renderEditor(); renderPreview(); };
+  });
   F.querySelectorAll("[data-type]").forEach(function(b){
     b.onclick = function(){ c.land = b.dataset.type==="1"; save(); renderEditor(); };
   });
@@ -1522,7 +1536,7 @@ function renderEditor(){
   // n'affiche que la zone utile, en plus grand : le haut (nom) ou le bas (texte d'ambiance)
   function mini(id){
     var box = $(id); if(!box) return;
-    var w = 150, k = w/(P.cardW*MM), full = P.cardH*MM*k;
+    var w = 150, k = w/(cW(c)*MM), full = cH(c)*MM*k;
     var part = id==="mpName" ? .3 : .5, vis = full*part, off = id==="mpName" ? 0 : vis - full;
     box.style.width = w+"px"; box.style.height = vis+"px";
     box.innerHTML = "";
@@ -1846,6 +1860,13 @@ function buildPages(L, box){
       sb.className = "slotbox";
       sb.style.cssText = "left:"+(x-G.bx)+"mm;top:"+(y-G.by)+"mm;width:"+(G.w+2*G.bx)+"mm;height:"+(G.h+2*G.by)+"mm";
       var it = pg.slots[k];
+      if(!it.vocab && !S.printBack && it.horiz){
+        // carte horizontale : dessinée couchée puis tournée d'un quart de tour dans l'emplacement
+        var hz = cardEl(it, G.f, G.by, G.bx), sw = G.w+2*G.bx, sh = G.h+2*G.by;
+        hz.style.left = ((sw - sh)/2) + "mm"; hz.style.top = ((sh - sw)/2) + "mm";
+        hz.style.transform = "rotate(90deg)"; hz.style.transformOrigin = "50% 50%"; hz.classList.add("hz");
+        sb.appendChild(hz);
+      } else
       sb.appendChild(it.vocab ? vocabEl(it, G, S.printBack) : S.printBack ? backEl(G) : cardEl(it, G.f, G.bx, G.by));
       var cut = document.createElement("div");
       cut.className = "scr";
@@ -1974,7 +1995,9 @@ function exportPhotos(){
     window.EXPORTING = false;
     var pages = host.querySelectorAll(".page"), files = [], i = 0;
     // les noms en SVG sont mal placés/rognés par html2canvas : on les convertit d'abord en images
-    rasterNames(host).then(function(){ setTimeout(next, 300); });
+    rasterNames(host).then(function(){ return new Promise(function(r){ setTimeout(r, 300); }); })
+      .then(function(){ return rasterRotated(host, scale); })
+      .then(function(){ next(); });
     var scale = 300/96; // 300 dpi
     function next(){
       if(i >= pages.length){ host.remove(); deliver(files); return; }
@@ -2048,6 +2071,30 @@ function drawNameCanvas(prm, M, k){
   if(prm.shadow) layer(prm.shadow, prm.shadow, prm.sd);
   layer(prm.fill, prm.stroke, 0);
   return cv;
+}
+// html2canvas gère mal les cartes tournées : on photographie chaque carte horizontale à plat,
+// puis on tourne l'image d'un quart de tour et on la remet dans son emplacement
+function rasterRotated(host, scale){
+  var list = Array.prototype.slice.call(host.querySelectorAll(".bleed.hz"));
+  return list.reduce(function(pr, el){
+    return pr.then(function(){
+      var sb = el.parentNode, keep = el.style.transform;
+      el.style.transform = "none";
+      return window.html2canvas(el, { scale:scale, backgroundColor:null, logging:false, useCORS:true }).then(function(cv){
+        var rc = document.createElement("canvas");
+        rc.width = cv.height; rc.height = cv.width;
+        var x = rc.getContext("2d");
+        x.translate(rc.width, 0); x.rotate(Math.PI/2); x.drawImage(cv, 0, 0);
+        return new Promise(function(done){
+          var im = document.createElement("img");
+          im.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;max-width:none";
+          im.onload = function(){ sb.replaceChild(im, el); done(); };
+          im.onerror = function(){ el.style.transform = keep; done(); };
+          im.src = rc.toDataURL("image/png");
+        });
+      }).catch(function(){ el.style.transform = keep; });
+    });
+  }, Promise.resolve());
 }
 function rasterNames(host){
   var svgs = Array.prototype.slice.call(host.querySelectorAll("svg.nsvg[data-cn]"));
