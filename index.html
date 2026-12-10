@@ -459,7 +459,9 @@ function comicName(c, st, col, W){
     return '<text '+font+' '+extra+' transform="translate('+dx+' '+dyy+')" paint-order="stroke" stroke-linejoin="round" stroke-linecap="round">'
          + '<textPath href="#'+id+'" startOffset="50%" text-anchor="middle"'+fit+'>'+esc(txt)+'</textPath></text>';
   };
-  var g = '<svg class="nsvg" style="left:'+dx+'mm;top:'+top+'mm;width:'+W+'mm;height:'+H+'mm" viewBox="0 0 '+W+' '+H+'"><defs><path id="'+id+'" d="'+path+'"/></defs>'
+  var prm = {txt:txt, font:F.w+' '+F.css, k:F.k, size:size, skew:skew, rot:rot, curve:curve, W:W, H:H, base:base, fit:est > avail ? avail : 0,
+             fill:fill, stroke:stroke, sw:st.sw*2, shadow:(st.sd > 0 && shadow) ? shadow : "", sd:st.sd||0};
+  var g = '<svg class="nsvg" data-cn="'+esc(JSON.stringify(prm))+'" style="left:'+dx+'mm;top:'+top+'mm;width:'+W+'mm;height:'+H+'mm" viewBox="0 0 '+W+' '+H+'"><defs><path id="'+id+'" d="'+path+'"/></defs>'
         + '<g transform="translate('+cx+' '+base+') rotate('+rot+') skewX('+skew+') translate('+(-cx)+' '+(-base)+')">';
   if(st.sd > 0 && shadow) g += t('fill="'+shadow+'" stroke="'+shadow+'" stroke-width="'+(st.sw*2)+'"', st.sd, st.sd);
   g += t('fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+(st.sw*2)+'"', 0, 0);
@@ -1997,38 +1999,73 @@ function embedFontCss(){
       }).then(function(u){ FONT_CSS = '@font-face{font-family:"Bangers";src:url('+u+')}'; return FONT_CSS; });
     }).catch(function(){ FONT_CSS = ""; return ""; });
 }
+// dessine un nom « comics » directement sur un canvas (même géométrie que le SVG) :
+// fiable sur Safari, contrairement à la conversion SVG -> image
+function drawNameCanvas(prm, M, k){
+  var cv = document.createElement("canvas");
+  cv.width = Math.round((prm.W + 2*M) * k); cv.height = Math.round((prm.H + 2*M) * k);
+  var ctx = cv.getContext("2d");
+  ctx.scale(k, k); ctx.translate(M, M);
+  var x0 = 2.5, x1 = prm.W - 2.5, cx = prm.W/2, base = prm.base, cy = base - prm.curve*2.2;
+  // courbe de Bézier quadratique échantillonnée
+  var N = 200, pts = [], len = [0];
+  for(var i=0;i<=N;i++){
+    var t = i/N, u = 1-t;
+    pts.push([u*u*x0 + 2*u*t*cx + t*t*x1, u*u*base + 2*u*t*cy + t*t*base]);
+    if(i) len.push(len[i-1] + Math.hypot(pts[i][0]-pts[i-1][0], pts[i][1]-pts[i-1][1]));
+  }
+  var total = len[N];
+  function at(d){
+    d = Math.max(0, Math.min(total, d));
+    var j = 1; while(j < N && len[j] < d) j++;
+    var p0 = pts[j-1], p1 = pts[j], f = (d - len[j-1]) / ((len[j]-len[j-1]) || 1);
+    return { x:p0[0] + (p1[0]-p0[0])*f, y:p0[1] + (p1[1]-p0[1])*f, a:Math.atan2(p1[1]-p0[1], p1[0]-p0[0]) };
+  }
+  // police mesurée en grand pour la précision, puis ramenée à la taille en mm
+  var REF = 100, sc = prm.size / REF;
+  ctx.font = prm.font.replace(/^(\d+) /, "$1 " + REF + "px ");
+  var chars = Array.from(prm.txt), ws = chars.map(function(ch){ return ctx.measureText(ch).width * sc; });
+  var tw = ws.reduce(function(a,b){ return a+b; }, 0);
+  var sx = prm.fit && tw > 0 ? prm.fit / tw : 1;
+  var start = total/2 - tw*sx/2;
+  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  function layer(fill, stroke, off){
+    ["stroke","fill"].forEach(function(mode){
+      var d = start;
+      chars.forEach(function(ch, n){
+        var w = ws[n]*sx, q = at(d + w/2); d += w;
+        ctx.save();
+        ctx.translate(cx, base); ctx.rotate(prm.rot*Math.PI/180); ctx.transform(1, 0, Math.tan(prm.skew*Math.PI/180), 1, 0, 0); ctx.translate(-cx, -base);
+        ctx.translate(off, off);
+        ctx.translate(q.x, q.y); ctx.rotate(q.a); ctx.scale(sx*sc, sc);
+        if(mode==="stroke"){ if(prm.sw > 0 && stroke){ ctx.strokeStyle = stroke; ctx.lineWidth = prm.sw / sc; ctx.strokeText(ch, 0, 0); } }
+        else { ctx.fillStyle = fill; ctx.fillText(ch, 0, 0); }
+        ctx.restore();
+      });
+    });
+  }
+  if(prm.shadow) layer(prm.shadow, prm.shadow, prm.sd);
+  layer(prm.fill, prm.stroke, 0);
+  return cv;
+}
 function rasterNames(host){
-  var svgs = Array.prototype.slice.call(host.querySelectorAll("svg.nsvg"));
+  var svgs = Array.prototype.slice.call(host.querySelectorAll("svg.nsvg[data-cn]"));
   if(!svgs.length) return Promise.resolve();
-  return embedFontCss().then(function(css){
+  var ready = (document.fonts && document.fonts.load) ? document.fonts.load('900 40px "Bangers"').catch(function(){}) : Promise.resolve();
+  return ready.then(function(){
     return Promise.all(svgs.map(function(sv){
       return new Promise(function(done){
-        var M = 12, vb = sv.getAttribute("viewBox").split(/\s+/).map(Number), W = vb[2], H = vb[3];
-        var l = parseFloat(sv.style.left)||0, t = parseFloat(sv.style.top)||0;
-        var k = 300/25.4; // 300 dpi
-        var cl = sv.cloneNode(true);
-        cl.setAttribute("xmlns","http://www.w3.org/2000/svg");
-        cl.setAttribute("xmlns:xlink","http://www.w3.org/1999/xlink");
-        cl.removeAttribute("style"); cl.removeAttribute("class");
-        cl.setAttribute("viewBox", (-M)+" "+(-M)+" "+(W+2*M)+" "+(H+2*M));
-        cl.setAttribute("width", Math.round((W+2*M)*k)); cl.setAttribute("height", Math.round((H+2*M)*k));
-        cl.querySelectorAll("textPath").forEach(function(tp){ tp.setAttribute("xlink:href", tp.getAttribute("href")); });
-        if(css){ var st = document.createElementNS("http://www.w3.org/2000/svg","style"); st.textContent = css; cl.insertBefore(st, cl.firstChild); }
-        var src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(cl));
-        var im = new Image();
-        im.onload = function(){
-          try{
-            var cv = document.createElement("canvas"); cv.width = im.width || Math.round((W+2*M)*k); cv.height = im.height || Math.round((H+2*M)*k);
-            cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
-            var out = document.createElement("img");
-            out.src = cv.toDataURL("image/png");
-            out.style.cssText = "position:absolute;pointer-events:none;z-index:2;left:"+(l-M)+"mm;top:"+(t-M)+"mm;width:"+(W+2*M)+"mm;height:"+(H+2*M)+"mm;max-width:none";
-            out.onload = function(){ sv.parentNode.replaceChild(out, sv); done(); };
-            out.onerror = function(){ done(); };
-          }catch(e){ done(); }
-        };
-        im.onerror = function(){ done(); };
-        im.src = src;
+        try{
+          var prm = JSON.parse(sv.getAttribute("data-cn")), M = 12, k = 300/25.4;
+          var l = parseFloat(sv.style.left)||0, t = parseFloat(sv.style.top)||0;
+          var cv = drawNameCanvas(prm, M, k);
+          var out = document.createElement("img");
+          out.style.cssText = "position:absolute;pointer-events:none;z-index:2;left:"+(l-M)+"mm;top:"+(t-M)+"mm;width:"+(prm.W+2*M)+"mm;height:"+(prm.H+2*M)+"mm;max-width:none";
+          out.onload = function(){ sv.parentNode.replaceChild(out, sv); done(); };
+          out.onerror = function(){ done(); };
+          out.src = cv.toDataURL("image/png");
+        }catch(e){ done(); }
       });
     }));
   });
