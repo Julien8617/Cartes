@@ -42,6 +42,14 @@ button:disabled{opacity:.35;cursor:default}
   padding:8px 11px;border-radius:999px;background:rgba(255,255,255,.1)}
 .tab.on{background:#fff;color:var(--ink)}
 .bb.go{background:var(--accent)}
+#btnProj{display:flex;align-items:center;gap:3px;max-width:26vw;flex-shrink:1;min-width:0}
+.bar .tab,.bar .bb{padding:8px 9px}.bar{gap:4px}
+#btnSet{flex-shrink:0}
+#projName{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pj{display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;margin-bottom:8px;background:#fff}
+.pj.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+.pj .pn{flex:1;min-width:0;text-align:left;font-family:var(--round);font-weight:800;font-size:16px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pj .pc{font-size:12px;color:var(--ink-2);white-space:nowrap}
 
 /* ---------- vues ---------- */
 .view{flex:1 1 auto;min-height:0;display:none;flex-direction:column}
@@ -276,6 +284,7 @@ textarea{width:100%;min-height:56px;padding:8px 10px;border:1px solid var(--line
     <button class="tab" data-view="vocab">Vocab</button>
     <button class="tab" data-view="print">Imprimer</button>
     <div class="grow"></div>
+    <button class="bb" id="btnProj" aria-label="Projets">📁 <span id="projName"></span></button>
     <button class="bb" id="btnSet" aria-label="Réglages">⚙︎</button>
   </div>
 
@@ -359,13 +368,21 @@ function deckById(id){ var L = allDecks(); for(var i=0;i<L.length;i++) if(L[i].i
 function deckIndex(id){ var L = allDecks(); for(var i=0;i<L.length;i++) if(L[i].id===id) return i; return 99; }
 
 /* ---------- réglages (localStorage) ---------- */
-var PK = "cartes.atelier.v2";
+/* ---------- projets : chaque projet a ses cartes et ses réglages ---------- */
+var PJK = "cartes.projets";
+var PJ = (function(){ try{ return JSON.parse(localStorage.getItem(PJK) || "null"); }catch(e){ return null; } })()
+      || { list:[{ id:"p0", name:"Mes cartes" }], cur:"p0" };
+if(!PJ.list.some(function(p){ return p.id===PJ.cur; })) PJ.cur = PJ.list[0].id;
+function savePJ(){ try{ localStorage.setItem(PJK, JSON.stringify(PJ)); }catch(e){} }
+function projKey(id){ return id==="p0" ? "cartes.atelier.v2" : "cartes.atelier.v2:" + id; }
+var CUR = PJ.cur;
+var PK = projKey(CUR);
 var P = { cardW:57, cardH:87, gap:5, top:10, bleed:5, comp:100, marks:true,
           frame:3, marker:"sym", style:"cute", lands:true,
           colors:{}, sides:{}, names:{}, skip:0, zoom:1, custom:[] };
 var legacyNames = {};
 try{
-  var old = JSON.parse(localStorage.getItem("cartes.jeu.v1") || "null");
+  var old = CUR==="p0" ? JSON.parse(localStorage.getItem("cartes.jeu.v1") || "null") : null;
   if(old){
     ["colors","sides","frame","marker","style","lands"].forEach(function(k){ if(old[k] !== undefined) P[k] = old[k]; });
     legacyNames = old.names || {};
@@ -895,7 +912,7 @@ function idb(store, mode, fn){
     }catch(e){ res(null); }
   });
 }
-function putCard(c){ return idb("cards","readwrite",function(st){ return st.put(c); }); }
+function putCard(c){ if(!c.proj) c.proj = CUR; return idb("cards","readwrite",function(st){ return st.put(c); }); }
 function delCard(id){ return idb("cards","readwrite",function(st){ return st.delete(id); }); }
 
 /* ---------- état ---------- */
@@ -2187,6 +2204,79 @@ function showView(v){
   if(v==="print") renderPrint(); else if(v==="vocab") renderVocab(); else renderList();
 }
 
+/* ---------- projets ---------- */
+function curProj(){ return PJ.list.filter(function(p){ return p.id===CUR; })[0]; }
+function switchProj(id){ PJ.cur = id; savePJ(); location.reload(); }
+function openProjects(atStart){
+  var h = '<h2>'+(atStart ? 'Quel projet ?' : 'Projets')+'</h2>';
+  h += '<div class="meta" style="margin-bottom:10px">Chaque projet garde ses propres cartes et ses réglages (format, styles, impression…).</div>';
+  PJ.list.forEach(function(p){
+    var n = p.id===CUR ? S.cards.length : (S.projCount && S.projCount[p.id] || 0);
+    h += '<div class="pj'+(p.id===CUR?' on':'')+'" data-pj="'+p.id+'">'
+       + '<button class="pn" data-open="'+p.id+'">'+(p.id===CUR?'✓ ':'')+esc(p.name)+'</button>'
+       + '<span class="pc">'+n+' carte'+(n>1?'s':'')+'</span>'
+       + '<button class="btn" data-ren="'+p.id+'">✏️</button>'
+       + (PJ.list.length > 1 ? '<button class="btn gh" data-del="'+p.id+'">🗑</button>' : '') + '</div>';
+  });
+  h += '<div class="sec">Nouveau projet</div>';
+  h += '<div class="row"><input type="text" id="pjNew" style="flex:1" placeholder="Nom (ex. Proxys MTG)"><button class="btn acc" id="pjAdd">＋ Créer</button></div>';
+  h += '<label class="row meta" style="margin-top:8px"><input type="checkbox" id="pjCopy" checked style="width:20px;height:20px;accent-color:var(--accent)"> Partir des réglages du projet actuel (format, styles, couleurs). Sinon : réglages par défaut.</label>';
+  h += '<div class="row" style="margin-top:12px"><div style="flex:1"></div><button class="btn acc" id="pjClose">'+(atStart ? 'Continuer avec « '+esc(curProj().name)+' »' : 'Fermer')+'</button></div>';
+  $("sheetIn").innerHTML = h;
+  $("sheet").classList.add("on");
+  var box = $("sheetIn");
+  box.querySelectorAll("[data-open]").forEach(function(b){
+    b.onclick = function(){ if(b.dataset.open===CUR) closeSheet(); else switchProj(b.dataset.open); };
+  });
+  box.querySelectorAll("[data-ren]").forEach(function(b){
+    b.onclick = function(){
+      var p = PJ.list.filter(function(x){ return x.id===b.dataset.ren; })[0];
+      var row = b.parentNode;
+      row.innerHTML = '<input type="text" style="flex:1" value="'+esc(p.name)+'"><button class="btn acc">OK</button>';
+      var inp = row.querySelector("input"); inp.focus();
+      var ok = function(){ var v = inp.value.trim(); if(v){ p.name = v; savePJ(); $("projName").textContent = curProj().name; } openProjects(atStart); };
+      row.querySelector("button").onclick = ok;
+      inp.onkeydown = function(e){ if(e.key==="Enter") ok(); };
+    };
+  });
+  box.querySelectorAll("[data-del]").forEach(function(b){
+    b.onclick = function(){
+      var id = b.dataset.del, p = PJ.list.filter(function(x){ return x.id===id; })[0];
+      ask("Supprimer le projet « "+p.name+" » avec toutes ses cartes et leurs images ? (les cartes verrouillées aussi)", "Supprimer", function(){ deleteProj(id); }, true);
+    };
+  });
+  $("pjAdd").onclick = function(){
+    var name = $("pjNew").value.trim() || ("Projet " + (PJ.list.length + 1));
+    var id = "p" + Date.now().toString(36);
+    if($("pjCopy").checked){
+      var np = JSON.parse(JSON.stringify(P));
+      delete np.vocab; delete np.backPhoto; np.skip = 0;
+      try{ localStorage.setItem(projKey(id), JSON.stringify(np)); }catch(e){}
+    }
+    PJ.list.push({ id:id, name:name }); savePJ();
+    switchProj(id);
+  };
+  $("pjClose").onclick = closeSheet;
+}
+function deleteProj(id){
+  idb("cards","readonly",function(st){ return st.getAll(); }).then(function(all){
+    var mine = (all || []).filter(function(c){ return (c.proj || "p0") === id; });
+    var keepPhotos = {};
+    (all || []).forEach(function(c){ if((c.proj || "p0") !== id && c.photo) keepPhotos[c.photo] = 1; });
+    var pp = null; try{ pp = JSON.parse(localStorage.getItem(projKey(id)) || "null"); }catch(e){}
+    var jobs = mine.map(function(c){ return idb("cards","readwrite",function(st){ return st.delete(c.id); }); });
+    mine.forEach(function(c){ if(c.photo && !keepPhotos[c.photo]) jobs.push(idb("photos","readwrite",function(st){ return st.delete(c.photo); })); });
+    if(pp && pp.backPhoto && !keepPhotos[pp.backPhoto]) jobs.push(idb("photos","readwrite",function(st){ return st.delete(pp.backPhoto); }));
+    return Promise.all(jobs);
+  }).then(function(){
+    try{ localStorage.removeItem(projKey(id)); }catch(e){}
+    PJ.list = PJ.list.filter(function(p){ return p.id!==id; });
+    if(id===CUR){ switchProj(PJ.list[0].id); return; }
+    savePJ(); delete S.projCount[id]; openProjects(false); toast("Projet supprimé");
+  });
+}
+$("btnProj").onclick = function(){ openProjects(false); };
+
 /* ---------- réglages ---------- */
 function openSettings(){
   var h = '<h2>Réglages</h2>';
@@ -2296,9 +2386,9 @@ function doImport(d){
       return savePhoto(id, d.photos[id]);
     });
     Promise.all(jobs).then(function(){
-      return idb("cards","readwrite",function(st){ return st.clear(); });
+      return Promise.all(S.cards.map(function(c){ return idb("cards","readwrite",function(st){ return st.delete(c.id); }); }));
     }).then(function(){
-      S.cards = d.cards || [];
+      S.cards = (d.cards || []).map(function(c){ c.proj = CUR; return c; });
       S.cards.forEach(putCard);
       if(d.P){ for(var k in d.P) P[k] = d.P[k]; saveP(); }
       $("sheet").classList.remove("on");
@@ -2384,13 +2474,17 @@ idbOpen().then(function(){
     idb("photos","readonly",function(st){ return st.getAll(); })
   ]);
 }).then(function(r){
-  S.cards = r[0] || [];
+  S.projCount = {};
+  (r[0] || []).forEach(function(c){ var k = c.proj || "p0"; S.projCount[k] = (S.projCount[k]||0) + 1; });
+  S.cards = (r[0] || []).filter(function(c){ return (c.proj || "p0") === CUR; });
   return Promise.all((r[1] || []).map(function(p){
     return recData(p).then(function(d){ S.photos[p.id] = d; }, function(){});
   }));
 }).then(function(){
   if(!DB.ok) toast("Stockage indisponible : les cartes ne seront pas gardées après fermeture.", 5000);
   renderList();
+  $("projName").textContent = curProj().name;
+  if(PJ.list.length > 1) openProjects(true);
 });
 </script>
 </body>
