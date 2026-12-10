@@ -1049,7 +1049,40 @@ function cardElRaw(c, f, bx, by){
     return bl;
   }
   var url = c.photo && S.photos[c.photo];
-  if(url){
+  // cadre coloré transparent : l'image passe sous tout le cadre, la couleur du deck est posée par-dessus en voile
+  var fo = P.frameOp !== undefined ? P.frameOp : 100, under = url && fo < 100;
+  if(under){
+    var FW = w + 2*bx, FH = h + 2*by;
+    var full = document.createElement("div");
+    full.className = "fullph";
+    full.style.cssText = "position:absolute;left:0;top:0;width:"+FW+"mm;height:"+FH+"mm;overflow:hidden";
+    var fimg = document.createElement("img");
+    fimg.src = url; fimg.draggable = false;
+    var fswap = (c.crop.rot % 180) !== 0, fa = aspectOf(c.photo) || (FW/FH);
+    var fva = fswap ? 1/fa : fa, fvw, fvh;
+    if(fva > FW/FH){ fvh = FH; fvw = FH*fva; } else { fvw = FW; fvh = FW/fva; }
+    fimg.style.cssText = "position:absolute;left:50%;top:50%;display:block;max-width:none;object-fit:fill;width:"+(fswap ? fvh : fvw)+"mm;height:"+(fswap ? fvw : fvh)+"mm";
+    fimg.style.transform = imgTransform(c, f);
+    full.appendChild(fimg);
+    bl.insertBefore(full, bl.firstChild);
+    bl.style.backgroundColor = "#fff"; bl.style.backgroundImage = "none";
+    win.style.background = "transparent";
+    win.className += " under";
+    bl.appendChild(win);
+    // voile de couleur sur le cadre seulement (image SVG : bien rendue aussi à l'export photo)
+    if(fo > 0){
+      var rr = cute ? 3.5 : 0, ix = bx+T, iy = by+T;
+      var d = 'M0 0H'+FW+'V'+FH+'H0Z M'+(ix+rr)+' '+iy+'H'+(ix+ww-rr)+'A'+rr+' '+rr+' 0 0 1 '+(ix+ww)+' '+(iy+rr)
+            + 'V'+(iy+wh-rr)+'A'+rr+' '+rr+' 0 0 1 '+(ix+ww-rr)+' '+(iy+wh)+'H'+(ix+rr)+'A'+rr+' '+rr+' 0 0 1 '+ix+' '+(iy+wh-rr)
+            + 'V'+(iy+rr)+'A'+rr+' '+rr+' 0 0 1 '+(ix+rr)+' '+iy+'Z';
+      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="'+FW*10+'" height="'+FH*10+'" viewBox="0 0 '+FW+' '+FH+'"><path fill-rule="evenodd" fill="'+col+'" fill-opacity="'+(fo/100)+'" d="'+d+'"/></svg>';
+      var tint = document.createElement("img");
+      tint.className = "tint"; tint.draggable = false;
+      tint.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      tint.style.cssText = "position:absolute;left:0;top:0;width:"+FW+"mm;height:"+FH+"mm;max-width:none;pointer-events:none";
+      bl.insertBefore(tint, win);
+    }
+  } else if(url){
     var img = document.createElement("img");
     img.src = url; img.draggable = false;
     img.onerror = function(){
@@ -1447,7 +1480,7 @@ function renderPreview(){
   holder.appendChild(ce);
 }
 function updateImg(){
-  var c = edCard(), img = $("holder").querySelector(".win img");
+  var c = edCard(), img = $("holder").querySelector(".fullph img, .win img");
   if(c && img) img.style.transform = imgTransform(c, 1);
   var z = $("zm"); if(z) z.value = c.crop.z;
   if($("pdx")){ $("pdx").value = c.crop.dx; $("pdxV").textContent = (+c.crop.dx.toFixed(1)) + " mm"; }
@@ -2169,6 +2202,8 @@ function openSettings(){
   h += '<label class="row meta" style="margin-top:12px"><input type="checkbox" id="sColl" style="width:20px;height:20px;accent-color:var(--accent)"> <b>Cartes de collection</b> : seulement l\'image et le nom (sans cœurs, force, endurance ni logo)</label>';
   h += '<label class="row meta" style="margin-top:12px"><input type="checkbox" id="sHv" style="width:20px;height:20px;accent-color:var(--accent)"> Cœurs verticaux en haut à droite</label>';
   h += '<div class="row" style="margin-top:12px"><span class="lab">Bandeau du nom</span><input type="range" id="sBo" min="0" max="100" step="5" style="flex:1"><b id="sBoV" style="min-width:44px;text-align:right"></b></div>';
+  h += '<div class="row" style="margin-top:12px"><span class="lab">Cadre coloré</span><input type="range" id="sFo" min="0" max="100" step="5" style="flex:1"><b id="sFoV" style="min-width:44px;text-align:right"></b></div>';
+  h += '<div class="meta">En dessous de 100 %, l\'image passe sous le cadre ; à 0 % le cadre disparaît et l\'image remplit toute la carte.</div>';
   h += '<div class="sec">Feuille A4</div>';
   h += '<div class="grid2">'
      + '<div class="field"><span class="lab">Largeur carte (mm)</span><input type="number" id="sW" step="0.5"></div>'
@@ -2194,6 +2229,9 @@ function openSettings(){
   $("sBorder").value = P.borderStyle || "shine";
   $("sBorder").onchange = function(){ P.borderStyle = this.value; saveP(); refresh(); };
   var bo = P.bandOp !== undefined ? P.bandOp : (P.style==="cute" ? 100 : 95);
+  var fo = P.frameOp !== undefined ? P.frameOp : 100;
+  $("sFo").value = fo; $("sFoV").textContent = fo + " %";
+  $("sFo").oninput = function(){ P.frameOp = +this.value; $("sFoV").textContent = this.value + " %"; saveP(); refresh(); };
   $("sBo").value = bo; $("sBoV").textContent = bo + " %";
   $("sBo").oninput = function(){ P.bandOp = +this.value; $("sBoV").textContent = this.value + " %"; saveP(); refresh(); };
   $("sStudio").onclick = function(){ openStudio(); };
