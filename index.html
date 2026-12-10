@@ -1066,6 +1066,8 @@ function cardElRaw(c, f, bx, by){
     bl.appendChild(win);
     return bl;
   }
+  var lo = P.lineOp !== undefined ? P.lineOp : 100;
+  if(lo < 100){ win.style.borderColor = "rgba(255,255,255,"+(lo/100)+")"; if(lo===0) win.style.borderWidth = "0"; }
   var url = c.photo && S.photos[c.photo];
   // cadre coloré transparent : l'image passe sous tout le cadre, la couleur du deck est posée par-dessus en voile
   var fo = P.frameOp !== undefined ? P.frameOp : 100, under = url && fo < 100;
@@ -1164,7 +1166,7 @@ function cardElRaw(c, f, bx, by){
     hh += '<div class="stat atk"'+ta+'><span class="ic">'+ICON_ATK+'</span><span class="n">'+c.f+'</span></div>';
     hh += '<div class="stat def"'+td+'><span class="ic">'+ICON_DEF+'</span><span class="n">'+c.e+'</span></div>';
   }
-  if(cute) hh += hv
+  if(cute && !P.noSpk) hh += hv
     ? '<span class="spk" style="right:9.5mm;top:18mm;font-size:4.2mm">✦</span><span class="spk" style="left:6.5mm;top:24mm;font-size:2.8mm">✦</span><span class="spk" style="left:3mm;top:19mm;font-size:3.2mm">✦</span>'
     : '<span class="spk" style="right:2.5mm;top:16mm;font-size:4.6mm">✦</span><span class="spk" style="right:6.5mm;top:22mm;font-size:2.8mm">✦</span><span class="spk" style="left:3mm;top:19mm;font-size:3.2mm">✦</span>';
   if(side==="none" || coll) c = Object.assign({}, c, {noMark:true});
@@ -2295,6 +2297,8 @@ function openSettings(){
   h += '<div class="row" style="margin-top:12px"><span class="lab">Bandeau du nom</span><input type="range" id="sBo" min="0" max="100" step="5" style="flex:1"><b id="sBoV" style="min-width:44px;text-align:right"></b></div>';
   h += '<div class="row" style="margin-top:12px"><span class="lab">Cadre coloré</span><input type="range" id="sFo" min="0" max="100" step="5" style="flex:1"><b id="sFoV" style="min-width:44px;text-align:right"></b></div>';
   h += '<div class="meta">En dessous de 100 %, l\'image passe sous le cadre ; à 0 % le cadre disparaît et l\'image remplit toute la carte.</div>';
+  h += '<div class="row" style="margin-top:12px"><span class="lab">Liseré blanc</span><input type="range" id="sLo" min="0" max="100" step="5" style="flex:1"><b id="sLoV" style="min-width:44px;text-align:right"></b></div>';
+  h += '<label class="row meta" style="margin-top:8px"><input type="checkbox" id="sSpk" style="width:20px;height:20px;accent-color:var(--accent)"> Petites étoiles ✦ sur l\'image</label>';
   h += '<div class="sec">Feuille A4</div>';
   h += '<div class="grid2">'
      + '<div class="field"><span class="lab">Largeur carte (mm)</span><input type="number" id="sW" step="0.5"></div>'
@@ -2322,6 +2326,11 @@ function openSettings(){
   var bo = P.bandOp !== undefined ? P.bandOp : (P.style==="cute" ? 100 : 95);
   var fo = P.frameOp !== undefined ? P.frameOp : 100;
   $("sFo").value = fo; $("sFoV").textContent = fo + " %";
+  var lo = P.lineOp !== undefined ? P.lineOp : 100;
+  $("sLo").value = lo; $("sLoV").textContent = lo + " %";
+  $("sLo").oninput = function(){ P.lineOp = +this.value; $("sLoV").textContent = this.value + " %"; saveP(); refresh(); };
+  $("sSpk").checked = !P.noSpk;
+  $("sSpk").onchange = function(){ P.noSpk = !this.checked; saveP(); refresh(); };
   $("sFo").oninput = function(){ P.frameOp = +this.value; $("sFoV").textContent = this.value + " %"; saveP(); refresh(); };
   $("sBo").value = bo; $("sBoV").textContent = bo + " %";
   $("sBo").oninput = function(){ P.bandOp = +this.value; $("sBoV").textContent = this.value + " %"; saveP(); refresh(); };
