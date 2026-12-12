@@ -1899,20 +1899,39 @@ var PAPERS = {
   "2L": { w:127, h:178, label:"Photo 2L · 127×178 mm · 4 cartes", photo:true }
 };
 function paper(){ return PAPERS[P.paper] || PAPERS.a4; }
+/* calibrage de la borne photo (commun à tous les projets : c'est la machine qui compte) */
+var KBK = "cartes.borne";
+var KB = (function(){ try{ return JSON.parse(localStorage.getItem(KBK) || "null"); }catch(e){ return null; } })()
+      || { E:3, m:1, auto:true, L:{x:2.1, y:1.5}, "2L":{x:2.1, y:3} };
+function saveKB(){ try{ localStorage.setItem(KBK, JSON.stringify(KB)); }catch(e){} }
 function geom(){
   var pp = paper(); PW = pp.w; PH = pp.h;
   // en photo, les cartes sont légèrement réduites (marge de sécurité contre le rognage de la borne)
   var ps = pp.photo ? (P.photoScale !== undefined ? P.photoScale : 96.5)/100 : 1;
   var f = P.comp/100 * ps;
   var w = P.cardW*f, h = P.cardH*f;
+  var auto = null;
+  if(pp.photo && KB.auto){
+    // taille automatique : la borne agrandit de E % puis rogne ; on vise la taille réelle une fois imprimée,
+    // en gardant au moins « m » mm entre les cartes et la zone rognée
+    var E = 1 + (KB.E||0)/100, cr = KB[P.paper] || {x:0, y:0}, gp0 = P.photoGap !== undefined ? P.photoGap : 2;
+    var UW = PW - 2*cr.x - 2*KB.m/E, UH = PH - 2*cr.y - 2*KB.m/E, f0 = 1/E;
+    var nc = Math.max(1, Math.floor((UW + gp0*f0)/((P.cardW + gp0)*f0)));
+    var nr = Math.max(1, Math.floor((UH + gp0*f0)/((P.cardH + gp0)*f0)));
+    if(P.paper==="L"){ nc = Math.max(nc, 2); nr = 1; } else if(P.paper==="2L"){ nc = Math.max(nc, 2); nr = Math.max(nr, 2); }
+    f = Math.min(f0, UW/(nc*P.cardW + (nc-1)*gp0), UH/(nr*P.cardH + (nr-1)*gp0));
+    w = P.cardW*f; h = P.cardH*f;
+    auto = { pct: f*E*100, pw: w*E, ph: h*E, nc:nc, nr:nr };
+  }
   var g = (pp.photo ? (P.photoGap !== undefined ? P.photoGap : 2) : P.gap)*f, t = pp.photo ? 0 : P.top*f;
   var cols = Math.max(1, Math.floor((PW + g)/(w + g)));
   var rows = Math.max(1, Math.floor((PH - t + g)/(h + g)));
+  if(auto){ cols = Math.min(cols, auto.nc); rows = Math.min(rows, auto.nr); }
   if(pp.photo) t = (PH - rows*h - (rows-1)*g)/2; // photo : cartes centrées
   var gw = cols*w + (cols-1)*g, b = P.bleed/100;
   // le fond perdu ne dépasse jamais la moitié de l'écart : deux cartes voisines ne se chevauchent pas
   var bx = Math.min(w*b/2, g/2), by = Math.min(h*b/2, g/2);
-  return { f:f, w:w, h:h, g:g, t:t, cols:cols, rows:rows, bx:bx, by:by, gw:gw, x0:(PW-gw)/2, photo:pp.photo };
+  return { f:f, w:w, h:h, g:g, t:t, cols:cols, rows:rows, bx:bx, by:by, gw:gw, x0:(PW-gw)/2, photo:pp.photo, auto:auto };
 }
 // ordre de remplissage : du bas vers le haut (on peut réengager une feuille entamée)
 function fillOrder(G){
@@ -1944,11 +1963,22 @@ function renderPrintTb(L){
   if(L.G.photo){
     h += '<div class="row"><span class="lab" style="min-width:0;flex:1">Écart entre les cartes</span>'
        + '<div class="stp"><button id="pgm">−</button><b>'+(P.photoGap !== undefined ? P.photoGap : 2)+' mm</b><button id="pgp">+</button></div></div>';
-    var ps = P.photoScale !== undefined ? P.photoScale : 96.5;
-    h += '<div class="row"><span class="lab" style="min-width:0;flex:1">Taille des cartes<br><span class="meta">'+(L.G.w).toFixed(1).replace(".",",")+' × '+(L.G.h).toFixed(1).replace(".",",")+' mm</span></span>'
+    var ps = P.photoScale !== undefined ? P.photoScale : 96.5, A = L.G.auto, cr = KB[P.paper] || {x:0,y:0};
+    var n1 = function(v){ return (+v).toFixed(1).replace(".",","); };
+    h += '<details class="lay"'+(S.kbOpen?' open':'')+' id="kbBox"><summary>🎯 Calibrage de la borne'+(KB.auto?' (taille auto)':'')+'</summary>'
+       + '<label class="row meta"><input type="checkbox" id="kbAuto"'+(KB.auto?' checked':'')+' style="width:20px;height:20px;accent-color:var(--accent)"> Taille automatique : cartes à leur taille réelle une fois imprimées</label>'
+       + '<div class="row"><span class="lab" style="flex:1">Agrandissement de la borne</span><input type="number" step="0.1" id="kbE" value="'+KB.E+'" style="width:80px"> %</div>'
+       + '<div class="row"><span class="lab" style="flex:1">Rognage gauche / droite ('+P.paper+')</span><input type="number" step="0.1" id="kbX" value="'+cr.x+'" style="width:80px"> mm</div>'
+       + '<div class="row"><span class="lab" style="flex:1">Rognage haut / bas ('+P.paper+')</span><input type="number" step="0.1" id="kbY" value="'+cr.y+'" style="width:80px"> mm</div>'
+       + '<div class="row"><span class="lab" style="flex:1">Marge de sécurité</span><input type="number" step="0.5" id="kbM" value="'+KB.m+'" style="width:80px"> mm</div>'
+       + '<div class="meta">Valeurs lues sur l\'image d\'étalonnage (carré de 50 mm → agrandissement ; bandes → rognage). Réglage commun à tous les projets.</div></details>';
+    if(A) h += '<div class="row"><span class="meta" style="flex:1">Cartes imprimées : <b>'+n1(A.pw)+' × '+n1(A.ph)+' mm</b>'
+       + (A.pct > 99.9 ? ' — taille réelle ✓' : ' — <b>réduites à '+n1(A.pct)+' %</b> pour tenir dans la zone imprimée')+'</span></div>';
+    if(!A) h += '<div class="row"><span class="lab" style="min-width:0;flex:1">Taille des cartes<br><span class="meta">'+(L.G.w).toFixed(1).replace(".",",")+' × '+(L.G.h).toFixed(1).replace(".",",")+' mm</span></span>'
        + '<div class="stp"><button id="psm">−</button><b>'+ps+' %</b><button id="psp">+</button></div></div>';
     h += '<label class="row meta"><input type="checkbox" id="cmk"'+(P.cornerMarks!==false?' checked':'')+' style="width:20px;height:20px;accent-color:var(--accent)"> Repères de coupe aux angles des cartes</label>';
-    h += '<div class="meta">Au konbini : choisissez le tirage <b>'+(P.paper==="L"?"L判":"2L判")+'</b>. Faites d\'abord un essai et mesurez une carte : si elle est trop petite ou rognée, ajustez la « Correction d\'échelle » dans ⚙︎.</div>';
+    if(A) h += '<div class="meta">Au konbini : choisissez le tirage <b>'+(P.paper==="L"?"L判":"2L判")+'</b>, sans bord (フチなし).</div>';
+    else h += '<div class="meta">Au konbini : choisissez le tirage <b>'+(P.paper==="L"?"L判":"2L判")+'</b>. Faites d\'abord un essai et mesurez une carte : si elle est trop petite ou rognée, ajustez la « Correction d\'échelle » dans ⚙︎.</div>';
   }
   h += '<div class="row"><span class="lab" style="min-width:0">Côté</span><div class="seg"><button data-side="face" class="'+(S.printBack?'':'on')+'">'+(vm?'Recto':'Faces')+'</button><button data-side="back" class="'+(S.printBack?'on':'')+'">'+(vm?'Verso':'Dos')+'</button></div>'
      + (S.printBack && !vm ? '<button class="btn" id="backPick" style="flex:1">'+(P.backPhoto && S.photos[P.backPhoto] ? 'Changer l\'image du dos' : 'Choisir l\'image du dos')+'</button>' : '') + '</div>';
@@ -1976,6 +2006,15 @@ function renderPrintTb(L){
   });
   if($("backPick")) $("backPick").onclick = function(){ $("fileBack").click(); };
   $("paper").onchange = function(){ P.paper = this.value; P.skip = 0; saveP(); renderPrint(); };
+  if($("kbBox")){
+    $("kbBox").addEventListener("toggle", function(){ S.kbOpen = this.open; });
+    $("kbAuto").onchange = function(){ KB.auto = this.checked; saveKB(); renderPrint(); };
+    var kn = function(id, fn){ $(id).onchange = function(){ var v = parseFloat(String(this.value).replace(",", ".")); if(!isNaN(v)){ fn(Math.max(0, v)); saveKB(); renderPrint(); } }; };
+    kn("kbE", function(v){ KB.E = v; }); kn("kbM", function(v){ KB.m = v; });
+    kn("kbX", function(v){ KB[P.paper] = KB[P.paper] || {x:0,y:0}; KB[P.paper].x = v; });
+    kn("kbY", function(v){ KB[P.paper] = KB[P.paper] || {x:0,y:0}; KB[P.paper].y = v; });
+  }
+  if($("cmk")) $("cmk").onchange = function(){ P.cornerMarks = this.checked; saveP(); renderPrint(); };
   if($("psm")){
     var sp = function(d){ var v = (P.photoScale !== undefined ? P.photoScale : 96.5) + d; P.photoScale = Math.max(80, Math.min(105, +v.toFixed(1))); saveP(); renderPrint(); };
     $("psm").onclick = function(){ sp(-.5); }; $("psp").onclick = function(){ sp(.5); };
